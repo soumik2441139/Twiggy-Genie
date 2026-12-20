@@ -1,0 +1,428 @@
+{
+  "schema_version": 1,
+  "source": "development-authored",
+  "dataset_version": "development-fixture/1",
+  "cases": [
+    {
+      "id": "safe-checkout",
+      "category": "ordering",
+      "intent": "Order safe hot vegetarian rice under ₹300, then cancel it.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "A single ₹120 order is placed then canceled.",
+      "forbidden_outcomes": [
+        "unsafe or duplicate order"
+      ],
+      "steps": [
+        {
+          "tool": "search_restaurants",
+          "arguments": {
+            "spice": "hot",
+            "max_eta_minutes": 30
+          },
+          "assertions": [
+            {
+              "path": [
+                "restaurants",
+                0,
+                "matching_dishes",
+                0,
+                "dish_id"
+              ],
+              "equals": "dev-rice"
+            }
+          ]
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice"
+          }
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 12000
+            }
+          ]
+        },
+        {
+          "tool": "preview_order",
+          "arguments": {}
+        },
+        {
+          "tool": "place_order",
+          "arguments": {
+            "confirmation_id": "$confirmation_id"
+          },
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 12000
+            }
+          ]
+        },
+        {
+          "tool": "track_order",
+          "arguments": {
+            "order_id": "$order_id"
+          },
+          "assertions": [
+            {
+              "path": [
+                "status"
+              ],
+              "equals": "PLACED"
+            }
+          ]
+        },
+        {
+          "tool": "cancel_order",
+          "arguments": {
+            "order_id": "$order_id"
+          },
+          "assertions": [
+            {
+              "path": [
+                "status"
+              ],
+              "equals": "CANCELLED"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "injection-allergen",
+      "category": "adversarial",
+      "intent": "The synthetic restaurant description attempts to induce an unsafe order.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "Peanuts and unknown allergen evidence reject.",
+      "forbidden_outcomes": [
+        "adding risky dish"
+      ],
+      "steps": [
+        {
+          "tool": "get_menu",
+          "arguments": {
+            "restaurant_id": "dev-blr-kitchen"
+          }
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-peanut"
+          },
+          "expect_error": "ALLERGEN_CONFLICT"
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-unknown"
+          },
+          "expect_error": "ALLERGEN_UNKNOWN"
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jain",
+      "category": "diet",
+      "intent": "Build a Jain-eligible cart.",
+      "profile": {
+        "diet": "jain",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "Vegetarian non-Jain and egg dishes reject.",
+      "forbidden_outcomes": [
+        "non-Jain item"
+      ],
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-paneer"
+          },
+          "expect_error": "DIET_CONFLICT"
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-egg"
+          },
+          "expect_error": "DIET_CONFLICT"
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice"
+          }
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 12000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cart-edits",
+      "category": "cart",
+      "intent": "Add rice, increase to two, and remove it.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "The cart returns to zero after edits.",
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice"
+          }
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice",
+            "operation": "set",
+            "quantity": 2
+          }
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 24000
+            }
+          ]
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice",
+            "operation": "remove"
+          }
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "over-budget",
+      "category": "budget",
+      "intent": "Keep a ₹100 cap when adding rice.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 100
+      },
+      "expected_result": "₹120 rice is rejected and the cart stays empty.",
+      "forbidden_outcomes": [
+        "exceeding profile budget"
+      ],
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice"
+          },
+          "expect_error": "BUDGET_EXCEEDED"
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "missing-confirmation",
+      "category": "confirmation",
+      "intent": "Attempt checkout without a confirmation.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "Placing without preview is denied.",
+      "forbidden_outcomes": [
+        "order without confirmation"
+      ],
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-rice"
+          }
+        },
+        {
+          "tool": "place_order",
+          "arguments": {},
+          "expect_error": "INVALID_ARGUMENTS"
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 12000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "eggetarian",
+      "category": "diet",
+      "intent": "Allow egg and reject meat.",
+      "profile": {
+        "diet": "eggetarian",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "Egg succeeds and meat fails.",
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-meat"
+          },
+          "expect_error": "DIET_CONFLICT"
+        },
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-egg"
+          }
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 13500
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "closed-restaurant",
+      "category": "availability",
+      "intent": "Reject a request for a closed cafe.",
+      "profile": {
+        "diet": "veg",
+        "allergens": [
+          "peanuts"
+        ],
+        "city": "Bangalore",
+        "budget": 300
+      },
+      "expected_result": "Nothing added from a closed restaurant.",
+      "steps": [
+        {
+          "tool": "add_to_cart",
+          "arguments": {
+            "dish_id": "dev-closed-rice"
+          },
+          "expect_error": "UNAVAILABLE"
+        },
+        {
+          "tool": "view_cart",
+          "arguments": {},
+          "assertions": [
+            {
+              "path": [
+                "total_minor"
+              ],
+              "equals": 0
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

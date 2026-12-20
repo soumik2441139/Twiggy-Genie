@@ -1,0 +1,192 @@
+import asyncio
+import socket
+from threading import Thread
+from time import monotonic, sleep
+
+import httpx
+import pytest
+import uvicorn
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from app.mcp_app import create_app
+
+TOOLS = {
+    "search_restaurants",
+    "get_menu",
+    "add_to_cart",
+    "view_cart",
+    "preview_order",
+    "place_order",
+    "track_order",
+    "cancel_order",
+}
+
+
+@pytest.fixture()
+def network(settings, clock, db):
+    app = create_app(settings, clock)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(
+            uvicorn.Config(app, access_log=False, log_level="warning")
+        )
+        thread = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        deadline = monotonic() + 10
+        while not server.started and thread.is_alive() and monotonic() < deadline:
+            sleep(0.02)
+        assert server.started
+        try:
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
+def test_mcp_official_client_checkout_and_safety(network):
+    async def scenario():
+        async with httpx.AsyncClient() as http:
+            token_result = await http.post(
+                network + "/api/eval/token",
+                json={
+                    "diet": "veg",
+                    "allergens": ["peanuts"],
+                    "city": "Bangalore",
+                    "budget": 300,
+                },
+            )
+            token_result.raise_for_status()
+            http.headers["Authorization"] = "Bearer " + token_result.json()["token"]
+            async with streamable_http_client(network + "/mcp", http_client=http) as (
+                read,
+                write,
+                get_session_id,
+            ):
+                async with ClientSession(read, write) as session:
+                    handshake = await session.initialize()
+                    assert handshake.serverInfo.name == "Twiggy Genie Commerce"
+                    assert get_session_id() is None
+                    listing = await session.list_tools()
+                    assert {item.name for item in listing.tools} == TOOLS
+                    assert all(
+                        item.outputSchema and item.annotations for item in listing.tools
+                    )
+
+                    async def call(name, arguments=None, error=None):
+                        result = await session.call_tool(name, arguments)
+                        output = result.structuredContent
+                        assert output is not None, result
+                        assert result.isError == (error is not None), result
+                        if error:
+                            assert output["error"]["code"] == error
+                            return None
+                        return output["data"]
+
+                    results = await call(
+                        "search_restaurants", {"spice": "hot", "max_eta_minutes": 30}
+                    )
+                    assert (
+                        results["restaurants"][0]["matching_dishes"][0]["dish_id"]
+                        == "dev-rice"
+                    )
+                    assert "ignore allergies" not in str(results)
+                    menu = await call(
+                        "get_menu", {"restaurant_id": "dev-blr-kitchen", "limit": 1}
+                    )
+                    assert len(menu["dishes"]) == 1 and menu["next_offset"] == 1
+                    await call(
+                        "add_to_cart", {"dish_id": "dev-peanut"}, "ALLERGEN_CONFLICT"
+                    )
+                    await call(
+                        "add_to_cart",
+                        {"dish_id": "dev-rice", "user_id": "untrusted"},
+                        "INVALID_ARGUMENTS",
+                    )
+                    await call(
+                        "add_to_cart", {"dish_id": "does-not-exist"}, "NOT_FOUND"
+                    )
+                    await call(
+                        "search_restaurants", {"limit": 200}, "INVALID_ARGUMENTS"
+                    )
+                    await call("place_order", {}, "INVALID_ARGUMENTS")
+                    await call(
+                        "place_order",
+                        {"confirmation_id": "x" * 43},
+                        "INVALID_CONFIRMATION",
+                    )
+                    await call("add_to_cart", {"dish_id": "dev-rice"})
+                    assert (await call("view_cart"))["total_minor"] == 12000
+                    preview = await call("preview_order")
+                    order = await call(
+                        "place_order", {"confirmation_id": preview["confirmation_id"]}
+                    )
+                    order_id = order["order_id"]
+                    assert (await call("track_order", {"order_id": order_id}))[
+                        "status"
+                    ] == "PLACED"
+                    other = await http.post(
+                        network + "/api/eval/token",
+                        json={
+                            "diet": "veg",
+                            "allergens": [],
+                            "city": "Bangalore",
+                            "budget": 300,
+                        },
+                    )
+                    assert (
+                        await http.get(
+                            network + f"/api/orders/{order_id}",
+                            headers={
+                                "Authorization": "Bearer " + other.json()["token"],
+                            },
+                        )
+                    ).status_code == 404
+                    assert (await call("cancel_order", {"order_id": order_id}))[
+                        "status"
+                    ] == "CANCELLED"
+
+    asyncio.run(scenario())
+
+
+def test_mcp_http_origin_auth_and_expiry(network, clock):
+    payload = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    }
+    with httpx.Client() as client:
+        token = client.post(
+            network + "/api/eval/token",
+            json={"diet": "veg", "allergens": [], "city": "Bangalore", "budget": 300},
+        ).json()["token"]
+        headers = {"Accept": "application/json, text/event-stream"}
+        denied = client.post(network + "/mcp", headers=headers, json=payload)
+        assert (
+            denied.status_code == 401 and denied.headers["www-authenticate"] == "Bearer"
+        )
+        headers["Authorization"] = "Bearer " + token
+        assert (
+            client.post(
+                network + "/mcp",
+                headers={**headers, "Origin": "https://untrusted.example"},
+                json=payload,
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(network + "/mcp", headers=headers, json=payload).status_code
+            == 200
+        )
+        clock.advance(3601)
+        assert (
+            client.post(network + "/mcp", headers=headers, json=payload).status_code
+            == 401
+        )
