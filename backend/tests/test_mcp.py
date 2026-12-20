@@ -6,10 +6,9 @@ from time import monotonic, sleep
 import httpx
 import pytest
 import uvicorn
+from app.mcp_app import create_app
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-
-from app.mcp_app import create_app
 
 TOOLS = {
     "search_restaurants",
@@ -99,6 +98,12 @@ def test_mcp_official_client_checkout_and_safety(network):
                     assert len(menu["dishes"]) == 1 and menu["next_offset"] == 1
                     await call(
                         "add_to_cart", {"dish_id": "dev-peanut"}, "ALLERGEN_CONFLICT"
+                    )
+                    empty_cart = await call("view_cart")
+                    assert empty_cart["items"] == []
+                    assert (
+                        empty_cart["restaurant"] is None
+                        and empty_cart["eta_minutes"] is None
                     )
                     await call(
                         "add_to_cart",

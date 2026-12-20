@@ -2,10 +2,14 @@ from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=(".env", "../.env"), extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"), extra="ignore", hide_input_in_errors=True
+    )
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     database_url: SecretStr
@@ -30,8 +34,14 @@ class Settings(BaseSettings):
         url = self.database_url.get_secret_value()
         if not url.startswith("postgresql+psycopg://"):
             raise ValueError("A postgresql+psycopg DSN is required")
+        try:
+            query = make_url(url).normalized_query
+        except (ArgumentError, ValueError):
+            raise ValueError("Invalid PostgreSQL DSN") from None
+        if any("*" in origin for origin in self.allowed_origins):
+            raise ValueError("Configure exact allowed origins")
         if self.environment in {"staging", "production"}:
-            if "sslmode=verify-full" not in url.split("?", 1)[-1].split("&"):
+            if query.get("sslmode") != ("verify-full",):
                 raise ValueError("Hosted PostgreSQL requires sslmode=verify-full")
             if not self.trusted_hosts or any(
                 "*" in host for host in self.trusted_hosts

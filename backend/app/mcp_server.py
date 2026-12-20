@@ -197,13 +197,13 @@ def make_mcp(registry: dict[str, ToolContract]) -> StreamableHTTPSessionManager:
             )
         envelope = contract.output if contract else Result[BaseModel]
         payload = envelope.model_validate({"data": result, "error": problem})
+        # Omit only the inactive envelope member. Nested required fields may be null.
+        exclude = {"data"} if problem else {"error"}
         return CallToolResult(
             content=[
-                TextContent(
-                    type="text", text=payload.model_dump_json(exclude_none=True)
-                )
+                TextContent(type="text", text=payload.model_dump_json(exclude=exclude))
             ],
-            structuredContent=payload.model_dump(mode="json", exclude_none=True),
+            structuredContent=payload.model_dump(mode="json", exclude=exclude),
             isError=problem is not None,
         )
 
