@@ -4,7 +4,7 @@
 
 Twiggy Genie runs a FastAPI commerce service, the official Python MCP 1.30.0 Streamable HTTP transport, and a restart-safe PostgreSQL worker. REST and MCP invoke the same user isolation, safety, cart and checkout rules. PostgreSQL persists account profiles and bearer sessions, catalogue and intake provenance, rate buckets, carts and versioned constraints, confirmation bindings, order and item snapshots, histories and outbox events.
 
-The [public GitHub repository](https://github.com/soumik2441139/Twiggy-Genie) was initialized at `a2c5051`. The local commerce branch contains `fec8a85` for schema, ingestion and auth and `4fca8d1` for REST and transactional ordering. The local MCP branch adds `331866c` for SDK transport and automation and `db61b76` for the corrected nullable MCP outputs and release documentation. The evidence commit follows those implementation commits. The public remote's main and develop branches are at the initialization commit.
+The [public GitHub repository](https://github.com/soumik2441139/Twiggy-Genie) was initialized at `a2c5051`. The commerce branch contains `fec8a85` for schema, ingestion and auth and `4fca8d1` for REST and transactional ordering. The MCP branch adds `331866c` for SDK transport and automation and `db61b76` for the corrected nullable MCP outputs and release documentation. The public `develop` branch fast-forwarded to the combined implementation and AWS release configuration at `1e03bef`. The default branch `main` remains at the initialization commit.
 
 ## Implemented endpoints
 
@@ -27,7 +27,7 @@ The eight tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`
 - The scripted MCP evaluation passed 40 of 40 repeated runs of 8 development cases, with zero observed constraint violations and a mean of 3.75 calls. End-to-end scenario p50/p95/p99 were 3.13/5.13/5.51 seconds on the local setup. The warm client read and cart mutation targets were missed. See [measured results](../evals/reports/README.md).
 - The [threat model](THREAT_MODEL.md) documents residual bearer replay exposure, catalogue evidence quality, the permission boundary for verified human consent and operational controls. Regression coverage includes cross-user isolation, malformed arguments, injection, expired confirmations, budget and allergen denial, replay and concurrent checkout.
 - No official organizer catalogue or intent file was available. Coverage in the [requirements matrix](../REQUIREMENTS_MATRIX.md) refers to the labeled development fixture and authored cases. No official or hidden success rate has been measured.
-- AWS and Neon remain unprovisioned for this release. The estimated ECS and Neon starting scenario is about $67/month under the documented assumptions. The local run made zero model calls and incurred $0 inference cost. [Deployment and cost model](DEPLOYMENT.md).
+- AWS and Neon provisioning is on hold. The selected ECS Express Mode and Neon scenario is estimated at $67–70/month before usage variability. The local run made zero model calls and incurred $0 inference cost. [Deployment and cost model](DEPLOYMENT.md).
 
 ## Client dependencies and release work
 

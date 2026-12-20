@@ -10,7 +10,7 @@ Before publishing a judged release:
 4. Configure hosted alerting and retention. Run the CI suite on the published revision and verify availability for the required judging period.
 5. Complete the separate Genie, natural-language evaluation and submission workflow.
 
-The backend and MCP release is local. No AWS resources were provisioned for this implementation phase.
+The backend and MCP implementation is integrated into `develop` and verified locally. AWS provisioning remains on hold.
 
 ## December 27 verification gate
 
