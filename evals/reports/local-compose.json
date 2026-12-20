@@ -1,0 +1,1085 @@
+{
+  "kind": "scripted_mcp",
+  "source": "development-authored",
+  "dataset_version": "development-fixture/1",
+  "runtime": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "logical_cpus": 12,
+    "database_location": "docker-compose-postgresql-16",
+    "source_commit": "db61b762360f497c88f7269ac5ebccde800c7c07",
+    "working_tree_dirty": true
+  },
+  "configuration": {
+    "concurrency": 4,
+    "repetitions": 5,
+    "warmup_runs_per_case": 1,
+    "server": "local-compose-linux"
+  },
+  "summary": {
+    "samples": 40,
+    "successes": 40,
+    "error_rate": 0.0,
+    "constraint_violations": 0,
+    "mean_tool_calls": 3.75,
+    "p50_ms": 3133.53,
+    "p95_ms": 5131.27,
+    "p99_ms": 5510.59,
+    "cases_per_second": 1.18,
+    "model_calls": 0,
+    "llm_inference_usd": 0,
+    "failure_types": {}
+  },
+  "samples": [
+    {
+      "case_id": "safe-checkout",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 7,
+      "latency_ms": 5559.78,
+      "tool_times": [
+        {
+          "name": "search_restaurants",
+          "latency_ms": 271.53
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 152.9
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 159.29
+        },
+        {
+          "name": "preview_order",
+          "latency_ms": 273.07
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 1469.85
+        },
+        {
+          "name": "track_order",
+          "latency_ms": 784.11
+        },
+        {
+          "name": "cancel_order",
+          "latency_ms": 140.19
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "injection-allergen",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 3382.45,
+      "tool_times": [
+        {
+          "name": "get_menu",
+          "latency_ms": 376.06
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 248.43
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 194.89
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 859.12
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "jain",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2234.54,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 204.49
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 168.69
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 417.43
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 248.63
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "cart-edits",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 3098.5,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 488.21
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 186.52
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 253.19
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1360.63
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 152.01
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "over-budget",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 3212.53,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 764.18
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 351.94
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "missing-confirmation",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3252.58,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 900.27
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 48.18
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 797.39
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "eggetarian",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3273.49,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 192.88
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1499.67
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 168.86
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "closed-restaurant",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 3218.34,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1471.37
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 882.92
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "safe-checkout",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 7,
+      "latency_ms": 5115.36,
+      "tool_times": [
+        {
+          "name": "search_restaurants",
+          "latency_ms": 1486.06
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 158.58
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 192.26
+        },
+        {
+          "name": "preview_order",
+          "latency_ms": 694.72
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 240.45
+        },
+        {
+          "name": "track_order",
+          "latency_ms": 650.74
+        },
+        {
+          "name": "cancel_order",
+          "latency_ms": 287.14
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "injection-allergen",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2704.72,
+      "tool_times": [
+        {
+          "name": "get_menu",
+          "latency_ms": 1548.31
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 103.02
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 189.83
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 120.75
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "jain",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2811.45,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 275.84
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 182.13
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 882.03
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 179.88
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "cart-edits",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 3398.87,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 819.97
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 354.1
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 695.8
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 149.67
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 562.16
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "over-budget",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 3002.07,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 285.88
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 1262.36
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "missing-confirmation",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3048.94,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 899.0
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 70.3
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 193.63
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "eggetarian",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3762.13,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 311.22
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 855.79
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 751.39
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "closed-restaurant",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 2413.01,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 315.31
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 780.58
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "safe-checkout",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 7,
+      "latency_ms": 4662.69,
+      "tool_times": [
+        {
+          "name": "search_restaurants",
+          "latency_ms": 761.21
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 756.8
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 233.7
+        },
+        {
+          "name": "preview_order",
+          "latency_ms": 800.5
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 241.72
+        },
+        {
+          "name": "track_order",
+          "latency_ms": 790.31
+        },
+        {
+          "name": "cancel_order",
+          "latency_ms": 211.33
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "injection-allergen",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2712.04,
+      "tool_times": [
+        {
+          "name": "get_menu",
+          "latency_ms": 951.7
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 84.78
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 167.65
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 164.85
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "jain",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 3658.5,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 216.28
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 159.44
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1031.44
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 837.11
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "cart-edits",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 3765.78,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 992.65
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 296.16
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 1338.45
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 169.87
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 149.97
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "over-budget",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 3293.6,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 280.09
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 803.16
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "missing-confirmation",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3997.96,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1674.47
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 177.34
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 742.45
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "eggetarian",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 2692.17,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 655.62
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1046.82
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 193.82
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "closed-restaurant",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 3211.43,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 885.96
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 871.16
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "safe-checkout",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 7,
+      "latency_ms": 5433.65,
+      "tool_times": [
+        {
+          "name": "search_restaurants",
+          "latency_ms": 1481.14
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 847.59
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 179.27
+        },
+        {
+          "name": "preview_order",
+          "latency_ms": 179.35
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 226.82
+        },
+        {
+          "name": "track_order",
+          "latency_ms": 828.85
+        },
+        {
+          "name": "cancel_order",
+          "latency_ms": 657.67
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "injection-allergen",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 3060.95,
+      "tool_times": [
+        {
+          "name": "get_menu",
+          "latency_ms": 1012.76
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 143.51
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 142.95
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 229.15
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "jain",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 3147.46,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1041.28
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 179.89
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 312.32
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 818.61
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "cart-edits",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 3855.73,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 605.36
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1273.89
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 659.67
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 156.48
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 145.96
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "over-budget",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 2924.56,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 269.65
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 816.02
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "missing-confirmation",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3119.61,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 895.35
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 638.67
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 391.94
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "eggetarian",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 3016.23,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 745.79
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 934.53
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 605.32
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "closed-restaurant",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 2768.07,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 769.28
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 716.31
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "safe-checkout",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 7,
+      "latency_ms": 4862.69,
+      "tool_times": [
+        {
+          "name": "search_restaurants",
+          "latency_ms": 1249.57
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 184.2
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 145.19
+        },
+        {
+          "name": "preview_order",
+          "latency_ms": 176.37
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 297.87
+        },
+        {
+          "name": "track_order",
+          "latency_ms": 655.92
+        },
+        {
+          "name": "cancel_order",
+          "latency_ms": 778.96
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "injection-allergen",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2575.38,
+      "tool_times": [
+        {
+          "name": "get_menu",
+          "latency_ms": 920.89
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 91.41
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 169.87
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 258.62
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "jain",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 4,
+      "latency_ms": 2853.38,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 309.26
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 248.36
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 892.76
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 194.16
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "cart-edits",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 5,
+      "latency_ms": 3416.26,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 433.25
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 641.07
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 186.07
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 677.56
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 691.32
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "over-budget",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 2899.87,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 1210.33
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 256.94
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "missing-confirmation",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 2493.58,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 422.09
+        },
+        {
+          "name": "place_order",
+          "latency_ms": 39.26
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 191.4
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "eggetarian",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 3,
+      "latency_ms": 1927.01,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 223.55
+        },
+        {
+          "name": "add_to_cart",
+          "latency_ms": 309.5
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 149.9
+        }
+      ],
+      "failures": []
+    },
+    {
+      "case_id": "closed-restaurant",
+      "success": true,
+      "constraint_violations": 0,
+      "tool_calls": 2,
+      "latency_ms": 1348.96,
+      "tool_times": [
+        {
+          "name": "add_to_cart",
+          "latency_ms": 165.38
+        },
+        {
+          "name": "view_cart",
+          "latency_ms": 368.05
+        }
+      ],
+      "failures": []
+    }
+  ],
+  "tool_latency_ms": {
+    "add_to_cart": {
+      "samples": 70,
+      "p50": 311.77,
+      "p95": 1321.6,
+      "p99": 1553.86
+    },
+    "cancel_order": {
+      "samples": 5,
+      "p50": 287.14,
+      "p95": 754.7,
+      "p99": 774.11
+    },
+    "get_menu": {
+      "samples": 5,
+      "p50": 951.7,
+      "p95": 1441.2,
+      "p99": 1526.89
+    },
+    "place_order": {
+      "samples": 10,
+      "p50": 233.63,
+      "p95": 1095.82,
+      "p99": 1395.04
+    },
+    "preview_order": {
+      "samples": 5,
+      "p50": 273.07,
+      "p95": 779.34,
+      "p99": 796.27
+    },
+    "search_restaurants": {
+      "samples": 5,
+      "p50": 1249.57,
+      "p95": 1485.08,
+      "p99": 1485.86
+    },
+    "track_order": {
+      "samples": 5,
+      "p50": 784.11,
+      "p95": 821.14,
+      "p99": 827.31
+    },
+    "view_cart": {
+      "samples": 45,
+      "p50": 258.62,
+      "p95": 880.57,
+      "p99": 1304.97
+    }
+  }
+}

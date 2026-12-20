@@ -1,13 +1,13 @@
 from datetime import UTC, datetime
 
 import pytest
-from conftest import FIXTURE
 from pydantic import ValidationError
 from sqlalchemy import func, select
 
 from app.ingest import Dataset, ingest, profile
 from app.models import Dish, Restaurant
 from app.policy import estimate, open_now
+from conftest import FIXTURE
 
 
 @pytest.mark.parametrize(

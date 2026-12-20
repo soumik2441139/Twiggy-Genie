@@ -6,9 +6,10 @@ from time import monotonic, sleep
 import httpx
 import pytest
 import uvicorn
-from app.mcp_app import create_app
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+from app.mcp_app import create_app
 
 TOOLS = {
     "search_restaurants",

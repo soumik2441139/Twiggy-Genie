@@ -136,7 +136,9 @@ class Boundary:
                 )(scope, receive, record)
         finally:
             route = scope.get("route")
-            label = getattr(route, "path", "unmatched")
+            label = getattr(
+                route, "path", "/mcp" if scope["path"] == "/mcp" else "unmatched"
+            )
             emit(
                 self.settings.environment,
                 self.clock().isoformat(),
