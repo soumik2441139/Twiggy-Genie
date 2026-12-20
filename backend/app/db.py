@@ -2,6 +2,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
+from opentelemetry import trace
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -29,5 +30,11 @@ class Database:
 
     @contextmanager
     def transaction(self) -> Iterator[Session]:
-        with self.sessions.begin() as session:
+        tracer = trace.get_tracer("twiggy")
+        with (
+            tracer.start_as_current_span(
+                "db.transaction", record_exception=False, set_status_on_exception=False
+            ),
+            self.sessions.begin() as session,
+        ):
             yield session

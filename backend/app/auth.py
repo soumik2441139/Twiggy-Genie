@@ -259,7 +259,9 @@ class Auth:
 
 
 def owner(session: Session, identity: Identity, *, lock: bool = False) -> User:
-    user = session.get(User, identity.user_id, with_for_update=lock)
+    user = session.get(
+        User, identity.user_id, with_for_update={"key_share": True} if lock else None
+    )
     if user is None:
         raise unauthorized()
     return user

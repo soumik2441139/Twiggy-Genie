@@ -163,6 +163,11 @@ class Confirmation(Base):
     __table_args__ = (
         CheckConstraint("total_minor > 0", name="confirmation_total"),
         Index("confirmation_owner_expiry", "user_id", "expires_at"),
+        Index(
+            "confirmation_due",
+            "expires_at",
+            postgresql_where="consumed_at IS NULL AND expired_event_at IS NULL",
+        ),
     )
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(
@@ -178,6 +183,7 @@ class Confirmation(Base):
     needs_approval: Mapped[bool]
     approved_at: Mapped[datetime | None]
     consumed_at: Mapped[datetime | None]
+    expired_event_at: Mapped[datetime | None]
 
 
 class Order(Base):

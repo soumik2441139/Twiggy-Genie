@@ -287,3 +287,18 @@ class EventView(Model):
     at: datetime
     correlation_id: UUID | None
     payload: dict[str, str | int | bool]
+
+
+class Frequency(Model):
+    id: CatalogId
+    order_count: int
+
+
+class Preferences(Model):
+    profile: ProfileInput
+    sample_orders: int
+    frequent_dishes: list[Frequency]
+    frequent_restaurants: list[Frequency]
+    typical_total_minor: int | None
+    observed_through: datetime | None
+    provenance: Literal["delivered_orders"] = "delivered_orders"

@@ -1,7 +1,7 @@
 import argparse
 from datetime import timedelta
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, func, literal, or_, select
 
 from app.config import Settings
 from app.db import Database, utcnow
@@ -9,28 +9,55 @@ from app.models import AuthSession, RateBucket, User
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Prune expired sessions and synthetic evaluation accounts")
-    parser.add_argument("--apply", action="store_true", help="Apply retention rules. Default is dry run.")
+    parser = argparse.ArgumentParser(
+        description="Prune expired sessions and synthetic evaluation accounts"
+    )
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="Apply retention rules. Default is dry run.",
+    )
     args = parser.parse_args()
     db = Database(Settings())
     now = utcnow()
     targets = {
-        "evaluation_users": (User, (User.evaluation.is_(True), User.created_at < now - timedelta(days=7))),
-        "auth_sessions": (AuthSession, (or_(AuthSession.revoked_at < now - timedelta(days=1),
-            (AuthSession.access_expires < now) & (
-                AuthSession.refresh_expires.is_(None) | (AuthSession.refresh_expires < now))),)),
-        "rate_limits": (RateBucket, (RateBucket.minute < int((now - timedelta(days=1)).timestamp()) // 60,)),
+        "evaluation_users": (
+            User,
+            (User.evaluation.is_(True), User.created_at < now - timedelta(days=7)),
+        ),
+        "auth_sessions": (
+            AuthSession,
+            (
+                or_(
+                    AuthSession.revoked_at < now - timedelta(days=1),
+                    (AuthSession.access_expires < now)
+                    & (
+                        AuthSession.refresh_expires.is_(None)
+                        | (AuthSession.refresh_expires < now)
+                    ),
+                ),
+            ),
+        ),
+        "rate_limits": (
+            RateBucket,
+            (RateBucket.minute < int((now - timedelta(days=1)).timestamp()) // 60,),
+        ),
     }
     try:
         with db.transaction() as session:
             for name, (table, criteria) in targets.items():
                 if args.apply:
-                    result = session.execute(delete(table).where(*criteria))
-                    print(name, result.rowcount)
+                    deleted = delete(table).where(*criteria).returning(literal(1)).cte()
+                    print(
+                        name, session.scalar(select(func.count()).select_from(deleted))
+                    )
                 else:
-                    from sqlalchemy import func
-
-                    print(name, session.scalar(select(func.count()).select_from(table).where(*criteria)))
+                    print(
+                        name,
+                        session.scalar(
+                            select(func.count()).select_from(table).where(*criteria)
+                        ),
+                    )
     finally:
         db.engine.dispose()
 
