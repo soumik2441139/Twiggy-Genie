@@ -50,6 +50,8 @@ Pass budget amounts in rupees. Results use INR minor units for prices and totals
 
 ## Verification
 
+Comprehensive verification is scheduled for **December 27, 2026**. Before then, use only the essential build, migration, startup and health checks in the [deployment guide](docs/DEPLOYMENT.md). The commands below are for final verification.
+
 From `backend`, with the local Docker PostgreSQL running:
 
 ```powershell
@@ -69,3 +71,7 @@ Tests use a generated PostgreSQL schema and apply real migrations. Scripted scen
 The [AWS deployment guide](docs/DEPLOYMENT.md) covers configuration, hosting, costs and release checks. The [threat model](docs/THREAT_MODEL.md) covers session and checkout trust. [AI usage](AI_USAGE_LOG.md) records coding assistance.
 
 The release scope is commerce and MCP. Payment and delivery are simulated. The Genie agent, web and voice clients, model routing, natural-language scoring and live evaluation hosting are deferred.
+
+## Hosted release
+
+The integrated `develop` revision is the AWS deployment source. Public HTTPS endpoints will be recorded in the [deployment record](docs/DEPLOYMENT.md#release-record) after an authorized deployment passes basic readiness checks. The hosted route layout remains `/mcp`, `POST /api/eval/token`, `/health/live` and `/health/ready`, alongside the existing authentication and commerce APIs.

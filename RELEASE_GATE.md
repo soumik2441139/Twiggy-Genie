@@ -11,3 +11,7 @@ Before publishing a judged release:
 5. Complete the separate Genie, natural-language evaluation and submission workflow.
 
 The backend and MCP release is local. No AWS resources were provisioned for this implementation phase.
+
+## December 27 verification gate
+
+Before December 27, 2026, deployment checks are dependency installation, image build, schema migration, startup, health and reachability only. Local historical test results do not certify a hosted environment. The GitHub verification job is manual-only. It retains the full suite for the scheduled date. The [deployment record](docs/DEPLOYMENT.md#release-record) distinguishes the integrated revision from any deployed revision.

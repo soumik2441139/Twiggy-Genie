@@ -28,6 +28,15 @@ Parameters:
     Type: String
     Default: 'false'
     AllowedValues: ['true', 'false']
+  ApplicationPort:
+    Type: Number
+    Default: 8000
+    MinValue: 1024
+    MaxValue: 65535
+  AllowedOriginsJson:
+    Type: String
+    Default: '[]'
+    Description: JSON array of exact browser origins. Keep empty until a trusted client exists.
   DesiredCount:
     Type: Number
     Default: 1
@@ -86,8 +95,8 @@ Resources:
       VpcId: !Ref VpcId
       SecurityGroupIngress:
         - IpProtocol: tcp
-          FromPort: 8000
-          ToPort: 8000
+          FromPort: !Ref ApplicationPort
+          ToPort: !Ref ApplicationPort
           SourceSecurityGroupId: !Ref ProxySecurityGroup
       SecurityGroupEgress:
         - {IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: '0.0.0.0/0'}
@@ -108,7 +117,7 @@ Resources:
     Properties:
       VpcId: !Ref VpcId
       TargetType: ip
-      Port: 8000
+      Port: !Ref ApplicationPort
       Protocol: HTTP
       HealthCheckPath: /health/ready
       HealthCheckIntervalSeconds: 20
@@ -146,15 +155,13 @@ Resources:
           User: '10001:10001'
           StopTimeout: 30
           PortMappings:
-            - {ContainerPort: 8000, Protocol: tcp}
+            - {ContainerPort: !Ref ApplicationPort, Protocol: tcp}
           Command:
             - uvicorn
             - app.mcp_app:create_app
             - --factory
             - --host
             - '0.0.0.0'
-            - --port
-            - '8000'
             - --no-access-log
             - --timeout-graceful-shutdown
             - '15'
@@ -167,6 +174,8 @@ Resources:
             - {Name: TRUSTED_HOSTS, Value: !Sub '["${PublicHostname}"]'}
             - {Name: EVAL_ENABLED, Value: !Ref EvalEnabled}
             - {Name: DATABASE_POOL_SIZE, Value: '5'}
+            - {Name: UVICORN_PORT, Value: !Sub '${ApplicationPort}'}
+            - {Name: ALLOWED_ORIGINS, Value: !Ref AllowedOriginsJson}
           Secrets:
             - {Name: DATABASE_URL, ValueFrom: !Ref DatabaseSecretArn}
           LogConfiguration:
@@ -190,7 +199,7 @@ Resources:
           Rollback: true
       LoadBalancers:
         - ContainerName: commerce
-          ContainerPort: 8000
+          ContainerPort: !Ref ApplicationPort
           TargetGroupArn: !Ref TargetGroup
       NetworkConfiguration:
         AwsvpcConfiguration:
