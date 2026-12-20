@@ -21,3 +21,12 @@ Thumbs.db
 data/private/
 .ruff_cache/
 .mypy_cache/
+
+# Private local development and agent coordination
+/.internal/
+/.agents/
+/.claude/
+/.cursor/
+/.gemini/
+/AGENTS.md
+/PROJECT_TRACKER.md
