@@ -77,6 +77,6 @@ JSON logs omit request payloads and bearer values. OTLP can correlate the transp
 
 ## AWS release topology
 
-The selected design uses ECS Express Mode to deploy one SHA-tagged ECR image from `develop` on Fargate. Its managed ALB terminates public HTTPS on an AWS-provided `*.ecs.us-east-1.on.aws` hostname. There is no caching proxy in the request path. Secrets Manager supplies the project-specific Neon DSN at task startup. Runtime connections use TLS hostname verification and the project pooler. The migration operator uses a direct connection with separate grants. CloudWatch collects application logs with 14-day retention. The container exposes the same bearer-protected MCP and commerce contracts as local development.
+The selected design uses ECS Express Mode to deploy one SHA-tagged ECR image from canonical `main` on Fargate. Its managed ALB terminates public HTTPS on an AWS-provided `*.ecs.us-east-1.on.aws` hostname. There is no caching proxy in the request path. Secrets Manager supplies the project-specific Neon DSN at task startup. Runtime connections use TLS hostname verification and the project pooler. The migration operator uses a direct connection with separate grants. CloudWatch collects application logs with 14-day retention. The container exposes the same bearer-protected MCP and commerce contracts as local development. Provisioning is currently on hold.
 
 See the [deployment record](docs/DEPLOYMENT.md#release-record) for actual infrastructure and release evidence.

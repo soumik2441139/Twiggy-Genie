@@ -74,4 +74,4 @@ The release scope is commerce and MCP. Payment and delivery are simulated. The G
 
 ## Hosted release
 
-The integrated `develop` revision is the AWS deployment source. Public HTTPS endpoints will be recorded in the [deployment record](docs/DEPLOYMENT.md#release-record) after an authorized deployment passes basic readiness checks. The hosted route layout remains `/mcp`, `POST /api/eval/token`, `/health/live` and `/health/ready`, alongside the existing authentication and commerce APIs.
+The canonical `main` branch contains the integrated commerce and MCP implementation at the current release revision. AWS and Neon provisioning remain on hold, so no hosted endpoints are claimed. If deployment is authorized later, public HTTPS endpoints will be recorded in the [deployment record](docs/DEPLOYMENT.md#release-record) after basic readiness checks. The hosted route layout remains `/mcp`, `POST /api/eval/token`, `/health/live` and `/health/ready`, alongside the existing authentication and commerce APIs.
