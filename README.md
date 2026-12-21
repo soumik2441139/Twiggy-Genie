@@ -68,7 +68,7 @@ uv run --locked python ../evals/runner.py --output ../evals/reports/local.json -
 
 Tests use a generated PostgreSQL schema and apply real migrations. Scripted scenarios connect through the official SDK. See the [evaluation evidence](evals/README.md), [requirements matrix](REQUIREMENTS_MATRIX.md) and [release gate](RELEASE_GATE.md).
 
-The [AWS deployment guide](docs/DEPLOYMENT.md) covers configuration, hosting, costs and release checks. The [threat model](docs/THREAT_MODEL.md) covers session and checkout trust. [AI usage](AI_USAGE_LOG.md) records coding assistance.
+The [AWS deployment guide](docs/DEPLOYMENT.md) covers configuration, hosting, costs and release checks. The [threat model](docs/THREAT_MODEL.md) covers session and checkout trust.
 
 The release scope is commerce and MCP. Payment and delivery are simulated. The Genie agent, web and voice clients, model routing, natural-language scoring and live evaluation hosting are deferred.
 
