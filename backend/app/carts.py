@@ -25,7 +25,7 @@ from app.schemas import (
     Mutation,
     Problem,
     allergens_key,
-    canonical,
+    city_keys,
 )
 from app.telemetry import event
 
@@ -161,7 +161,7 @@ class Carts:
             if all(warning.code != problem.code for warning in warnings):
                 warnings.append(problem)
 
-        if restaurant.city_key != canonical(user.city):
+        if restaurant.city_key not in city_keys(user.city):
             handle(
                 DomainError(
                     "CITY_CONFLICT", "The restaurant is outside the profile city."

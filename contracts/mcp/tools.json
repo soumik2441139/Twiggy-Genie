@@ -107,6 +107,20 @@
             "default": null,
             "title": "Max Eta Minutes"
           },
+          "max_spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Spice Level"
+          },
           "min_rating": {
             "anyOf": [
               {
@@ -529,6 +543,20 @@
             ],
             "default": null,
             "title": "Max Eta Minutes"
+          },
+          "max_spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Spice Level"
           },
           "min_rating": {
             "anyOf": [

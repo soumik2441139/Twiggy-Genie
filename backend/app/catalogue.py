@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import cast
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.auth import Identity, owner
@@ -11,6 +11,7 @@ from app.errors import DomainError, missing
 from app.models import Dish, Restaurant, User
 from app.policy import dish_policy, estimate, eta_policy, open_now, price_policy
 from app.schemas import (
+    NAMED_SPICE_LEVELS,
     DishView,
     FoodDiet,
     Menu,
@@ -21,6 +22,7 @@ from app.schemas import (
     Spice,
     allergens_key,
     canonical,
+    city_keys,
     minor,
 )
 
@@ -33,15 +35,16 @@ def point(latitude: float | None, longitude: float | None) -> Point | None:
     return latitude, longitude
 
 
-def destination(session: Session, user: User, city_key: str) -> Point | None:
-    if city_key != canonical(user.city):
+def destination(session: Session, user: User, restaurant_city: str) -> Point | None:
+    cities = city_keys(user.city)
+    if restaurant_city not in cities:
         return None
     explicit = point(user.latitude, user.longitude)
     if explicit:
         return explicit
     row = session.execute(
         select(func.avg(Restaurant.latitude), func.avg(Restaurant.longitude)).where(
-            Restaurant.city_key == city_key,
+            Restaurant.city_key.in_(cities),
             Restaurant.latitude.is_not(None),
             Restaurant.longitude.is_not(None),
         )
@@ -127,7 +130,7 @@ class Catalogue:
             select(Restaurant, Dish)
             .join(Dish, Dish.restaurant_id == Restaurant.id)
             .where(
-                Restaurant.city_key == city,
+                Restaurant.city_key.in_(city_keys(city)),
                 Restaurant.available.is_not(False),
                 Dish.available.is_(True),
                 Dish.price_minor <= budget,
@@ -154,6 +157,11 @@ class Catalogue:
             query = query.where(Restaurant.rating >= filters.min_rating)
         if filters.spice:
             query = query.where(Dish.spice == filters.spice)
+        if filters.max_spice_level is not None:
+            level = func.coalesce(
+                Dish.spice_level, case(NAMED_SPICE_LEVELS, value=Dish.spice)
+            )
+            query = query.where(level <= filters.max_spice_level)
         target = destination(session, user, city)
         words = canonical(filters.query or "").split()
         matches: list[tuple[tuple[float, ...], RestaurantView, DishView]] = []

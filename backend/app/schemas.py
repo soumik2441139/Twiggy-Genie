@@ -18,6 +18,8 @@ from pydantic import (
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 FoodDiet = Literal["veg", "egg", "meat"]
 Spice = Literal["mild", "medium", "hot"]
+SpiceLevel = Annotated[int, Field(ge=0, le=5)]
+NAMED_SPICE_LEVELS = {"mild": 2, "medium": 3, "hot": 4}
 Status = Literal[
     "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"
 ]
@@ -34,12 +36,23 @@ ALLERGEN_ALIASES = {
     "eggs": "egg",
     "dairy": "milk",
     "tree nuts": "tree nut",
+    "tree_nut": "tree nut",
+    "tree_nuts": "tree nut",
+    "tree-nut": "tree nut",
+    "tree-nuts": "tree nut",
     "soybeans": "soy",
 }
 
 
 def canonical(value: str) -> str:
     return " ".join(normalize("NFKC", value).casefold().split())
+
+
+def city_keys(value: str) -> tuple[str, ...]:
+    city = canonical(value)
+    if city in {"bangalore", "bengaluru"}:
+        return ("bangalore", "bengaluru")
+    return (city,)
 
 
 def allergens_key(values: list[str]) -> set[str]:
@@ -134,6 +147,7 @@ class Constraints(Model):
 
 
 class Search(Constraints):
+    max_spice_level: SpiceLevel | None = None
     query: Annotated[str, Field(min_length=1, max_length=100)] | None = None
     city: Annotated[str, Field(min_length=1, max_length=80)] | None = None
     cuisine: Annotated[str, Field(min_length=1, max_length=80)] | None = None

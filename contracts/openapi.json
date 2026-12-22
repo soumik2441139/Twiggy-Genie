@@ -2639,6 +2639,24 @@
           },
           {
             "in": "query",
+            "name": "max_spice_level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 5,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Spice Level"
+            }
+          },
+          {
+            "in": "query",
             "name": "query",
             "required": false,
             "schema": {
@@ -2958,6 +2976,24 @@
                 }
               ],
               "title": "Spice"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_spice_level",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 5,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Spice Level"
             }
           },
           {

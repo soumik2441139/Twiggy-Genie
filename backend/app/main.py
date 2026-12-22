@@ -108,7 +108,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     def ready() -> dict[str, str]:
         with db.transaction() as session:
             session.execute(
-                text("SELECT 1 FROM alembic_version WHERE version_num = '0002'")
+                text("SELECT 1 FROM alembic_version WHERE version_num = '0003'")
             ).scalar_one()
         return {"status": "ready"}
 

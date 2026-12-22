@@ -94,6 +94,7 @@ class Restaurant(Base):
         CheckConstraint(
             "(latitude IS NULL) = (longitude IS NULL)", name="restaurant_location_pair"
         ),
+        CheckConstraint("price_band BETWEEN 1 AND 4", name="restaurant_price_band"),
         Index("restaurant_city_cuisine", "city_key", "cuisine_key"),
     )
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -103,6 +104,7 @@ class Restaurant(Base):
     cuisine: Mapped[str] = mapped_column(String(80))
     cuisine_key: Mapped[str] = mapped_column(String(96))
     rating: Mapped[float | None] = mapped_column(Float)
+    price_band: Mapped[int | None]
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
     available: Mapped[bool | None] = mapped_column(Boolean)
@@ -120,6 +122,8 @@ class Dish(Base):
         CheckConstraint("prep_minutes BETWEEN 1 AND 240", name="dish_prep"),
         CheckConstraint("diet IN ('veg','egg','meat')", name="dish_diet"),
         CheckConstraint("spice IN ('mild','medium','hot')", name="dish_spice"),
+        CheckConstraint("rating BETWEEN 0 AND 5", name="dish_rating"),
+        CheckConstraint("spice_level BETWEEN 0 AND 5", name="dish_spice_level"),
         Index("dish_restaurant_price", "restaurant_id", "price_minor"),
     )
     id: Mapped[str] = mapped_column(String(80), primary_key=True)
@@ -131,6 +135,8 @@ class Dish(Base):
     jain: Mapped[bool | None] = mapped_column(Boolean)
     allergens: Mapped[list[str] | None] = mapped_column(ARRAY(String(50)))
     spice: Mapped[str | None] = mapped_column(String(8))
+    spice_level: Mapped[int | None]
+    rating: Mapped[float | None] = mapped_column(Float)
     available: Mapped[bool | None] = mapped_column(Boolean)
     checksum: Mapped[str] = mapped_column(ForeignKey("dataset_ingestion_runs.checksum"))
 
