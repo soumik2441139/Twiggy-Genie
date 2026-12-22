@@ -1,6 +1,6 @@
 # Release gate
 
-Local checks cover PostgreSQL migration and drift, development ingestion and idempotency, auth and user isolation, the isolated evaluation-token endpoint, all eight MCP tools using the official client, deterministic ordering rules, expiration and replay, concurrent placement, order snapshots, simulator recovery and cancellation. The production container and ECS template have local verification.
+Local checks cover PostgreSQL migration and drift, development ingestion and idempotency, auth and user isolation, the isolated evaluation-token endpoint, all eight MCP tools using the official client, deterministic ordering rules, expiration and replay, concurrent placement, order snapshots, simulator recovery and cancellation. These are historical results. The native release still requires verification on the selected host.
 
 Before publishing a judged release:
 
@@ -10,7 +10,7 @@ Before publishing a judged release:
 4. Configure hosted alerting and retention. Run the CI suite on the published revision and verify availability for the required judging period.
 5. Complete the separate Genie, natural-language evaluation and submission workflow.
 
-The backend and MCP implementation is integrated into `develop` and verified locally. AWS provisioning remains on hold.
+The backend and MCP implementation is integrated into `main`. Hosted provisioning remains on hold.
 
 ## December 27 verification gate
 

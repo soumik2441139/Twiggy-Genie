@@ -6,4 +6,4 @@
 4. Publish REST and SDK-derived MCP contracts and verify both against a migrated PostgreSQL instance.
 5. Record scripted evaluation and benchmark evidence, prepare AWS artifacts and document the release gate.
 
-Python 3.12, Docker, Compose, the AWS CLI and psql are available locally. Official datasets, sample intents and a live evaluation deployment were unavailable at discovery.
+Local development uses Python 3.12, uv and native PostgreSQL. Official datasets, sample intents and a live evaluation deployment were unavailable at discovery.

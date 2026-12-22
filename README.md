@@ -2,23 +2,35 @@
 
 Twiggy Genie is a FastAPI commerce backend and an authenticated MCP server. PostgreSQL stores user profiles, carts, checkout confirmations, simulated orders and status history. REST and MCP call the same deterministic policy and commerce services.
 
+The stack uses Python 3.12, uv, FastAPI, Uvicorn, Pydantic, the official Python MCP SDK, SQLAlchemy and Alembic.
+
 ## Local setup
 
-Install Python 3.12, uv and Docker Compose. From the repository root in PowerShell:
+Install Python 3.12, uv and PostgreSQL 16 or newer. Start the native PostgreSQL service. In PowerShell, connect as the PostgreSQL administrator with `psql -h 127.0.0.1 -U postgres -d postgres` (adjust the role or port for your installation). Inside `psql`, provision a development role and database once.
+
+```sql
+CREATE ROLE twiggy LOGIN;
+\password twiggy
+CREATE DATABASE twiggy OWNER twiggy;
+```
+
+From the repository root in PowerShell, copy the example if you do not already have a local configuration. Set `DATABASE_URL` in `.env` to match your native database, using a URL-encoded password if it contains reserved characters. An existing `.env` may still point to port 55432 from the old setup. Update the DSN to your native listener.
 
 ```powershell
-if (-not (Test-Path .env)) {
-  $localPassword = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
-  (Get-Content -Raw .env.example).Replace('replace-with-generated-local-password', $localPassword) |
-    Set-Content .env
-}
-docker compose up -d --wait db
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Run the backend with the locked dependencies.
+
+```powershell
 Set-Location backend
-uv sync --locked
+uv sync --locked --python 3.12
 uv run --locked alembic upgrade head
 uv run --locked python -m app.ingest --json ../data/fixtures/development.json
-uv run --locked uvicorn app.mcp_app:create_app --factory --host 127.0.0.1 --port 8000 --no-access-log
+uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ```
+
+Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`. See the [deployment guide](docs/DEPLOYMENT.md).
 
 The development fixture has 4 synthetic restaurants and 13 dishes. See the [dataset intake guide](data/README.md) and [profile](data/PROFILE.md). `--profile-only` validates without changing PostgreSQL. The intake accepts canonical JSON and paired CSV.
 
@@ -52,7 +64,7 @@ Pass budget amounts in rupees. Results use INR minor units for prices and totals
 
 Comprehensive verification is scheduled for **December 27, 2026**. Before then, use only the essential build, migration, startup and health checks in the [deployment guide](docs/DEPLOYMENT.md). The commands below are for final verification.
 
-From `backend`, with the local Docker PostgreSQL running:
+From `backend`, with the native PostgreSQL running:
 
 ```powershell
 $line = Get-Content ../.env | Where-Object { $_.StartsWith('DATABASE_URL=') }
@@ -63,15 +75,22 @@ uv run --locked ruff format --check .
 uv run --locked mypy app
 uv run --locked alembic check
 uv run --locked python -m app.export_contracts --check
-uv run --locked python ../evals/runner.py --output ../evals/reports/local.json --concurrency 4 --repetitions 2 --warmup 1 --database-location local-compose --server-label local
 ```
 
-Tests use a generated PostgreSQL schema and apply real migrations. Scripted scenarios connect through the official SDK. See the [evaluation evidence](evals/README.md), [requirements matrix](REQUIREMENTS_MATRIX.md) and [release gate](RELEASE_GATE.md).
+Tests use a generated PostgreSQL schema and apply real migrations. For scripted evaluation, run a separate application instance against an isolated PostgreSQL database. In its PowerShell session, set `$env:DATABASE_URL` to the isolated database DSN and `$env:EVAL_ENABLED = 'true'`. Apply migrations, ingest the fixture and start the application as above. From a second shell in `backend`, run the evaluator against that instance.
 
-The [AWS deployment guide](docs/DEPLOYMENT.md) covers configuration, hosting, costs and release checks. The [threat model](docs/THREAT_MODEL.md) covers session and checkout trust.
+```powershell
+uv run --locked python ../evals/runner.py --url http://127.0.0.1:8000 --output ../data/private/native-development-eval.json --concurrency 4 --repetitions 2 --warmup 1 --database-location local-native --server-label local
+```
 
-The release scope is commerce and MCP. Payment and delivery are simulated. The Genie agent, web and voice clients, model routing, natural-language scoring and live evaluation hosting are deferred.
+The previous synthetic evaluation passed 40 of 40 runs across eight development cases, with zero observed constraint violations, 3.75 mean tool calls, 5,131 ms p95 scenario latency and $0 inference cost. It ran on the previous local deployment. The current milestone covers native startup checks. The scripted evaluation will be rerun on December 27. [Recorded results and environment](evals/reports/README.md).
+
+## Submission status
+
+Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The catalogue and development scenarios are synthetic. Organizer data and official evaluation outcomes are pending. The future Genie agent and frontend are outside this milestone. [Requirements matrix](REQUIREMENTS_MATRIX.md) · [Release gate](RELEASE_GATE.md).
+
+Codex assisted with backend implementation, migrations, MCP integration, tests, CI, documentation and this refactor. The scripted evaluation makes no model calls.
 
 ## Hosted release
 
-The canonical `main` branch contains the integrated commerce and MCP implementation at the current release revision. AWS and Neon provisioning remain on hold, so no hosted endpoints are claimed. If deployment is authorized later, public HTTPS endpoints will be recorded in the [deployment record](docs/DEPLOYMENT.md#release-record) after basic readiness checks. The hosted route layout remains `/mcp`, `POST /api/eval/token`, `/health/live` and `/health/ready`, alongside the existing authentication and commerce APIs.
+`main` is the canonical release branch. Hosting is on hold. Public endpoints and release evidence will be recorded after an authorized deployment. [Deployment record](docs/DEPLOYMENT.md#release-record).

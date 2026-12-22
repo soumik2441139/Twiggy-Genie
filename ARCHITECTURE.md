@@ -32,6 +32,10 @@ erDiagram
     USERS ||--o{ OUTBOX_EVENTS : receives
 ```
 
+## Request lifecycle
+
+FastAPI routes and the MCP adapter resolve the bearer before invoking user-scoped services. Catalogue reads filter candidates in PostgreSQL and apply shared policy to the result. Cart and checkout writes run inside SQLAlchemy transactions. Successful writes commit before the response is returned, and exceptions roll them back. The Uvicorn lifespan starts the order simulator and MCP session manager and releases resources on shutdown.
+
 ## Eligibility
 
 Ingestion retains source IDs, source version, canonical checksum and catalogue provenance. SQL narrows candidates by city, availability flag, cuisine, rating, price, diet, spice and excluded allergen labels. Shared policy checks restaurant hours, feasible ETA and dish evidence. Ranking uses query match in dish name, rating, ETA and price with deterministic IDs as tie-breakers. Free-form descriptions stay out of tool results.
@@ -73,10 +77,10 @@ stateDiagram-v2
 
 Due times and history persist across restarts. Replicas claim due rows with `FOR UPDATE SKIP LOCKED` and advance one step per claim. The worker also records expired confirmations. The transactional outbox records cart, preview, expiry, ordering and cancellation changes. Authenticated per-order cursor polling exposes order events for future clients.
 
-JSON logs omit request payloads and bearer values. OTLP can correlate the transport, domain and database spans. See the [decision records](docs/adr/DECISIONS.md), [AWS guide](docs/DEPLOYMENT.md), [Genie integration](docs/FUTURE_GENIE_INTEGRATION.md) and [voice design](docs/FUTURE_VOICE_ARCHITECTURE.md).
+JSON logs omit request payloads and bearer values. OTLP can correlate the transport, domain and database spans. See the [decision records](docs/adr/DECISIONS.md), [Deployment guide](docs/DEPLOYMENT.md), [Genie integration](docs/FUTURE_GENIE_INTEGRATION.md) and [voice design](docs/FUTURE_VOICE_ARCHITECTURE.md).
 
-## AWS release topology
+## Hosted release topology
 
-The selected design uses ECS Express Mode to deploy one SHA-tagged ECR image from canonical `main` on Fargate. Its managed ALB terminates public HTTPS on an AWS-provided `*.ecs.us-east-1.on.aws` hostname. There is no caching proxy in the request path. Secrets Manager supplies the project-specific Neon DSN at task startup. Runtime connections use TLS hostname verification and the project pooler. The migration operator uses a direct connection with separate grants. CloudWatch collects application logs with 14-day retention. The container exposes the same bearer-protected MCP and commerce contracts as local development. Provisioning is currently on hold.
+The service runs as a supervised Python process from a locked environment. A TLS reverse proxy forwards the original hostname and MCP headers to Uvicorn on a private listener. PostgreSQL can run as a native service or be managed separately. Hosted DSNs require TLS hostname verification. A migration operator applies Alembic changes before the service starts. [Deployment runbook](docs/DEPLOYMENT.md).
 
-See the [deployment record](docs/DEPLOYMENT.md#release-record) for actual infrastructure and release evidence.
+Running one Python process keeps transport and business logic in the same deployment. The host supplies Python, process supervision and HTTPS. The lockfile pins Python dependencies, while the operator is responsible for maintaining the host runtime and PostgreSQL service.

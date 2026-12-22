@@ -10,7 +10,7 @@
 | 06 Idempotency | Retries and concurrent requests can duplicate orders. | PostgreSQL owner locks, atomic placement and unique confirmation references support replicas. Revisit granularity if owner contention is measured. |
 | 07 Persistent simulator | In-memory timers lose state and a broker adds cost. | Persist due times and claim bounded batches. Consider scheduled workers if polling dominates Neon compute. |
 | 08 Retrieval | Organizer menus are structured and modest in size. | Apply SQL and deterministic eligibility filters before ranking. Measure relevance with official cases. |
-| 09 AWS | TLS, a continuous worker and remote MCP are required. | Prepare ECS Fargate, ALB, Neon and managed secrets. Prefer a cheaper tier only after equivalent remote and lifecycle checks. |
+| 09 Hosting | TLS, a continuous worker and remote MCP are required. | Run the locked Python environment under a process supervisor with a TLS reverse proxy and native or managed PostgreSQL. |
 | 10 Bedrock and voice | Provider behavior and costs can change. | Keep provider integration in future client layers. Benchmark before selecting defaults. |
 | 11 Vector search | Structured hard filters have authoritative evidence. | Defer vectors until lexical recall gaps are measurable. Semantic scores may rank eligible rows only. |
 | 12 Provider independence | REST and MCP share the same transaction rules across models. | Keep typed, provider-neutral contracts. Isolate provider-specific retries and metrics in the client runtime. |
