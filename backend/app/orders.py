@@ -47,7 +47,17 @@ NEXT_STATE = {
 CANCELLABLE = {"PLACED", "ACCEPTED"}
 
 
-def snapshot_digest(snapshot: CartView) -> str:
+def snapshot_digest(snapshot: CartView, *, legacy: bool = False) -> str:
+    if legacy:
+        # Allow confirmations issued before numeric spice appeared in the snapshot.
+        return digest(
+            snapshot.model_dump_json(
+                exclude={
+                    "constraints": {"max_spice_level"},
+                    "items": {"__all__": {"spice_level"}},
+                }
+            )
+        )
     return digest(snapshot.model_dump_json())
 
 
@@ -209,9 +219,13 @@ class Orders:
                 "CONFIRMATION_EXPIRED",
                 "Preview the cart again before placing this order.",
             )
-        if (
-            snapshot.total_minor != confirmation.total_minor
-            or snapshot_digest(snapshot) != confirmation.snapshot_digest
+        if snapshot.total_minor != confirmation.total_minor or (
+            snapshot_digest(snapshot) != confirmation.snapshot_digest
+            and (
+                snapshot.constraints.max_spice_level is not None
+                or snapshot_digest(snapshot, legacy=True)
+                != confirmation.snapshot_digest
+            )
         ):
             raise DomainError(
                 "CATALOGUE_CHANGED",

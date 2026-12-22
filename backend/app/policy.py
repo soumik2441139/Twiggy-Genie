@@ -4,7 +4,13 @@ from zoneinfo import ZoneInfo
 
 from app.errors import DomainError
 from app.models import Dish, Restaurant, User
-from app.schemas import Constraints, allergens_key, minor
+from app.schemas import (
+    NAMED_SPICE_LEVELS,
+    RECOGNIZED_ALLERGENS,
+    Constraints,
+    allergens_key,
+    minor,
+)
 
 # A narrower request can add constraints without relaxing profile policies.
 MAX_CART_LINES = 25
@@ -67,36 +73,65 @@ def dish_policy(
             "The dish does not meet the applicable dietary requirements.",
         )
     excluded = allergens_key(user.allergens + constraints.allergens)
-    if excluded and dish.allergens is None:
-        raise DomainError("ALLERGEN_UNKNOWN", "Allergen information is unavailable.")
-    if (
-        excluded
-        and dish.allergens is not None
-        and excluded.intersection(allergens_key(dish.allergens))
-    ):
-        raise DomainError(
-            "ALLERGEN_CONFLICT", "The dish conflicts with an excluded allergen."
-        )
+    if excluded:
+        try:
+            evidence = None if dish.allergens is None else allergens_key(dish.allergens)
+        except ValueError:
+            evidence = None
+        if evidence is not None and excluded.intersection(evidence):
+            raise DomainError(
+                "ALLERGEN_CONFLICT", "The dish conflicts with an excluded allergen."
+            )
+        if (
+            evidence is None
+            or not evidence <= RECOGNIZED_ALLERGENS
+            or not excluded <= RECOGNIZED_ALLERGENS
+        ):
+            raise DomainError(
+                "ALLERGEN_UNKNOWN", "Allergen suitability could not be established."
+            )
     if constraints.spice and dish.spice != constraints.spice:
         raise DomainError(
             "SPICE_CONFLICT", "The dish does not meet the requested spice level."
         )
 
+    if constraints.max_spice_level is not None:
+        level = dish.spice_level
+        if level is None and dish.spice is not None:
+            level = NAMED_SPICE_LEVELS.get(dish.spice)
+        if level is None:
+            raise DomainError(
+                "SPICE_UNKNOWN", "The dish has no documented spice level."
+            )
+        if level > constraints.max_spice_level:
+            raise DomainError(
+                "SPICE_CONFLICT", "The dish exceeds the requested spice level."
+            )
+
+
+def budget_limit(user: User, constraints: Constraints) -> int:
+    if constraints.max_budget is None:
+        return user.budget_minor
+    return min(user.budget_minor, minor(constraints.max_budget))
+
 
 def price_policy(user: User, total: int, constraints: Constraints) -> None:
-    budget = user.budget_minor
-    if constraints.max_budget is not None:
-        budget = min(budget, minor(constraints.max_budget))
     if total > MAX_TRANSACTION_MINOR:
         raise DomainError(
             "TRANSACTION_LIMIT", "The transaction exceeds the service limit."
         )
-    if total > budget:
+    if total > budget_limit(user, constraints):
         raise DomainError("BUDGET_EXCEEDED", "The total exceeds the applicable budget.")
 
 
-def eta_policy(eta: int | None, constraints: Constraints) -> None:
+def eta_policy(
+    eta: int | None, constraints: Constraints, *, location_known: bool = True
+) -> None:
     if constraints.max_eta_minutes is not None:
+        if not location_known:
+            raise DomainError(
+                "LOCATION_REQUIRED", "A delivery location is needed to check the ETA."
+            )
         if eta is None:
             raise DomainError("ETA_UNKNOWN", "Delivery ETA could not be established.")
         if eta > constraints.max_eta_minutes:

@@ -1,6 +1,32 @@
 {
   "components": {
     "schemas": {
+      "Alternatives": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/DishOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "available",
+              "no_match"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "options"
+        ],
+        "title": "Alternatives",
+        "type": "object"
+      },
       "Approval": {
         "additionalProperties": false,
         "properties": {
@@ -128,6 +154,19 @@
               }
             ],
             "title": "Spice"
+          },
+          "spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spice Level"
           }
         },
         "required": [
@@ -278,6 +317,19 @@
             ],
             "title": "Max Eta Minutes"
           },
+          "max_spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Spice Level"
+          },
           "spice": {
             "anyOf": [
               {
@@ -352,6 +404,19 @@
             ],
             "title": "Max Eta Minutes"
           },
+          "max_spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Spice Level"
+          },
           "spice": {
             "anyOf": [
               {
@@ -394,6 +459,23 @@
           "password"
         ],
         "title": "Credentials",
+        "type": "object"
+      },
+      "DishOption": {
+        "additionalProperties": false,
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/DishView"
+          },
+          "restaurant": {
+            "$ref": "#/components/schemas/RestaurantView"
+          }
+        },
+        "required": [
+          "restaurant",
+          "dish"
+        ],
+        "title": "DishOption",
         "type": "object"
       },
       "DishView": {
@@ -494,6 +576,19 @@
               }
             ],
             "title": "Spice"
+          },
+          "spice_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spice Level"
           }
         },
         "required": [
@@ -622,6 +717,26 @@
       "Menu": {
         "additionalProperties": false,
         "properties": {
+          "alternatives": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Alternatives"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dish_resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dishes": {
             "items": {
               "$ref": "#/components/schemas/DishView"
@@ -642,6 +757,16 @@
           },
           "restaurant": {
             "$ref": "#/components/schemas/RestaurantView"
+          },
+          "restaurant_resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1400,6 +1525,26 @@
       "SearchResult": {
         "additionalProperties": false,
         "properties": {
+          "alternatives": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Alternatives"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dish_resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "next_offset": {
             "anyOf": [
               {
@@ -1410,6 +1555,16 @@
               }
             ],
             "title": "Next Offset"
+          },
+          "restaurant_resolution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Selection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "restaurants": {
             "items": {
@@ -1423,6 +1578,41 @@
           "restaurants"
         ],
         "title": "SearchResult",
+        "type": "object"
+      },
+      "Selection": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/RestaurantView"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "ambiguous",
+              "not_found",
+              "out_of_location",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Selection",
         "type": "object"
       },
       "SessionTokens": {
@@ -2657,6 +2847,64 @@
           },
           {
             "in": "query",
+            "name": "restaurant_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 140,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Restaurant Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dish_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 140,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dish Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_alternatives",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Alternatives",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quantity",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Quantity",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
             "name": "query",
             "required": false,
             "schema": {
@@ -2994,6 +3242,64 @@
                 }
               ],
               "title": "Max Spice Level"
+            }
+          },
+          {
+            "in": "query",
+            "name": "restaurant_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 140,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Restaurant Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dish_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 140,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dish Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_alternatives",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Alternatives",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quantity",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Quantity",
+              "type": "integer"
             }
           },
           {

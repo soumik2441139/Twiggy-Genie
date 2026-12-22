@@ -196,3 +196,43 @@ def test_mcp_http_origin_auth_and_expiry(network, clock):
             client.post(network + "/mcp", headers=headers, json=payload).status_code
             == 401
         )
+
+
+def test_mcp_catalogue_resolution(network):
+    async def scenario():
+        async with httpx.AsyncClient() as http:
+            token = await http.post(
+                network + "/api/eval/token",
+                json={
+                    "diet": "veg",
+                    "allergens": ["peanut"],
+                    "city": "Bangalore",
+                    "budget": 300,
+                },
+            )
+            token.raise_for_status()
+            http.headers["Authorization"] = "Bearer " + token.json()["token"]
+            async with streamable_http_client(network + "/mcp", http_client=http) as (
+                read,
+                write,
+                _,
+            ):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    assert {
+                        tool.name for tool in (await session.list_tools()).tools
+                    } == TOOLS
+                    response = await session.call_tool(
+                        "search_restaurants",
+                        {
+                            "dish_name": "Nonexistent Sample",
+                            "include_alternatives": True,
+                        },
+                    )
+                    assert not response.isError
+                    data = response.structuredContent["data"]
+                    assert data["dish_resolution"]["status"] == "not_found"
+                    assert data["alternatives"]["status"] == "available"
+                    assert "spice_level" in data["alternatives"]["options"][0]["dish"]
+
+    asyncio.run(scenario())

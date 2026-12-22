@@ -9,7 +9,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Find restaurants with eligible dishes in the profile city. Narrow by cuisine, diet, allergens, budget, spice, rating or estimated delivery time. Prices are INR minor units in results.",
+      "description": "Find restaurants with eligible dishes in the profile city. Narrow by cuisine, diet, allergens, budget, spice, rating or estimated delivery time. Use restaurant_name or dish_name for exact resolution. Suggestions require user selection. Prices are INR minor units in results.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -68,6 +68,25 @@
             ],
             "default": null,
             "title": "Diet"
+          },
+          "dish_name": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dish Name"
+          },
+          "include_alternatives": {
+            "default": false,
+            "title": "Include Alternatives",
+            "type": "boolean"
           },
           "limit": {
             "default": 10,
@@ -142,6 +161,13 @@
             "title": "Offset",
             "type": "integer"
           },
+          "quantity": {
+            "default": 1,
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
           "query": {
             "anyOf": [
               {
@@ -155,6 +181,20 @@
             ],
             "default": null,
             "title": "Query"
+          },
+          "restaurant_name": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Restaurant Name"
           },
           "spice": {
             "anyOf": [
@@ -180,6 +220,49 @@
       "name": "search_restaurants",
       "outputSchema": {
         "$defs": {
+          "Alternatives": {
+            "additionalProperties": false,
+            "properties": {
+              "options": {
+                "items": {
+                  "$ref": "#/$defs/DishOption"
+                },
+                "title": "Options",
+                "type": "array"
+              },
+              "status": {
+                "enum": [
+                  "available",
+                  "no_match"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "options"
+            ],
+            "title": "Alternatives",
+            "type": "object"
+          },
+          "DishOption": {
+            "additionalProperties": false,
+            "properties": {
+              "dish": {
+                "$ref": "#/$defs/DishView"
+              },
+              "restaurant": {
+                "$ref": "#/$defs/RestaurantView"
+              }
+            },
+            "required": [
+              "restaurant",
+              "dish"
+            ],
+            "title": "DishOption",
+            "type": "object"
+          },
           "DishView": {
             "additionalProperties": false,
             "properties": {
@@ -278,6 +361,20 @@
                   }
                 ],
                 "title": "Spice"
+              },
+              "spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Spice Level"
               }
             },
             "required": [
@@ -380,9 +477,78 @@
             "title": "RestaurantMatch",
             "type": "object"
           },
+          "RestaurantView": {
+            "additionalProperties": false,
+            "properties": {
+              "available": {
+                "title": "Available",
+                "type": "boolean"
+              },
+              "city": {
+                "title": "City",
+                "type": "string"
+              },
+              "cuisine": {
+                "title": "Cuisine",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "rating": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rating"
+              },
+              "restaurant_id": {
+                "pattern": "^[A-Za-z0-9_.:-]{1,80}$",
+                "title": "Restaurant Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "restaurant_id",
+              "name",
+              "city",
+              "cuisine",
+              "rating",
+              "available"
+            ],
+            "title": "RestaurantView",
+            "type": "object"
+          },
           "SearchResult": {
             "additionalProperties": false,
             "properties": {
+              "alternatives": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Alternatives"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "dish_resolution": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Selection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "next_offset": {
                 "anyOf": [
                   {
@@ -394,6 +560,17 @@
                 ],
                 "default": null,
                 "title": "Next Offset"
+              },
+              "restaurant_resolution": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Selection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "restaurants": {
                 "items": {
@@ -407,6 +584,41 @@
               "restaurants"
             ],
             "title": "SearchResult",
+            "type": "object"
+          },
+          "Selection": {
+            "additionalProperties": false,
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/RestaurantView"
+                },
+                "title": "Candidates",
+                "type": "array"
+              },
+              "reasons": {
+                "items": {
+                  "$ref": "#/$defs/Problem"
+                },
+                "title": "Reasons",
+                "type": "array"
+              },
+              "status": {
+                "enum": [
+                  "matched",
+                  "ambiguous",
+                  "not_found",
+                  "out_of_location",
+                  "unavailable"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "Selection",
             "type": "object"
           }
         },
@@ -446,7 +658,7 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "description": "Read a bounded page of dishes compatible with the profile and supplied filters.",
+      "description": "Read a bounded page of compatible dishes. Use dish_name to resolve a dish or include_alternatives to request eligible suggestions when that dish cannot be fulfilled.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -505,6 +717,25 @@
             ],
             "default": null,
             "title": "Diet"
+          },
+          "dish_name": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dish Name"
+          },
+          "include_alternatives": {
+            "default": false,
+            "title": "Include Alternatives",
+            "type": "boolean"
           },
           "limit": {
             "default": 10,
@@ -579,6 +810,13 @@
             "title": "Offset",
             "type": "integer"
           },
+          "quantity": {
+            "default": 1,
+            "maximum": 20,
+            "minimum": 1,
+            "title": "Quantity",
+            "type": "integer"
+          },
           "query": {
             "anyOf": [
               {
@@ -597,6 +835,20 @@
             "pattern": "^[A-Za-z0-9_.:-]{1,80}$",
             "title": "Restaurant Id",
             "type": "string"
+          },
+          "restaurant_name": {
+            "anyOf": [
+              {
+                "maxLength": 140,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Restaurant Name"
           },
           "spice": {
             "anyOf": [
@@ -625,6 +877,49 @@
       "name": "get_menu",
       "outputSchema": {
         "$defs": {
+          "Alternatives": {
+            "additionalProperties": false,
+            "properties": {
+              "options": {
+                "items": {
+                  "$ref": "#/$defs/DishOption"
+                },
+                "title": "Options",
+                "type": "array"
+              },
+              "status": {
+                "enum": [
+                  "available",
+                  "no_match"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "options"
+            ],
+            "title": "Alternatives",
+            "type": "object"
+          },
+          "DishOption": {
+            "additionalProperties": false,
+            "properties": {
+              "dish": {
+                "$ref": "#/$defs/DishView"
+              },
+              "restaurant": {
+                "$ref": "#/$defs/RestaurantView"
+              }
+            },
+            "required": [
+              "restaurant",
+              "dish"
+            ],
+            "title": "DishOption",
+            "type": "object"
+          },
           "DishView": {
             "additionalProperties": false,
             "properties": {
@@ -723,6 +1018,20 @@
                   }
                 ],
                 "title": "Spice"
+              },
+              "spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Spice Level"
               }
             },
             "required": [
@@ -743,6 +1052,28 @@
           "Menu": {
             "additionalProperties": false,
             "properties": {
+              "alternatives": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Alternatives"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "dish_resolution": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Selection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "dishes": {
                 "items": {
                   "$ref": "#/$defs/DishView"
@@ -764,6 +1095,17 @@
               },
               "restaurant": {
                 "$ref": "#/$defs/RestaurantView"
+              },
+              "restaurant_resolution": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Selection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -848,6 +1190,41 @@
               "available"
             ],
             "title": "RestaurantView",
+            "type": "object"
+          },
+          "Selection": {
+            "additionalProperties": false,
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/RestaurantView"
+                },
+                "title": "Candidates",
+                "type": "array"
+              },
+              "reasons": {
+                "items": {
+                  "$ref": "#/$defs/Problem"
+                },
+                "title": "Reasons",
+                "type": "array"
+              },
+              "status": {
+                "enum": [
+                  "matched",
+                  "ambiguous",
+                  "not_found",
+                  "out_of_location",
+                  "unavailable"
+                ],
+                "title": "Status",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status"
+            ],
+            "title": "Selection",
             "type": "object"
           }
         },
@@ -951,6 +1328,20 @@
                 ],
                 "default": null,
                 "title": "Max Eta Minutes"
+              },
+              "max_spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice Level"
               },
               "spice": {
                 "anyOf": [
@@ -1166,6 +1557,20 @@
                   }
                 ],
                 "title": "Spice"
+              },
+              "spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Spice Level"
               }
             },
             "required": [
@@ -1318,6 +1723,20 @@
                 ],
                 "default": null,
                 "title": "Max Eta Minutes"
+              },
+              "max_spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice Level"
               },
               "spice": {
                 "anyOf": [
@@ -1570,6 +1989,20 @@
                   }
                 ],
                 "title": "Spice"
+              },
+              "spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Spice Level"
               }
             },
             "required": [
@@ -1722,6 +2155,20 @@
                 ],
                 "default": null,
                 "title": "Max Eta Minutes"
+              },
+              "max_spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice Level"
               },
               "spice": {
                 "anyOf": [
@@ -1974,6 +2421,20 @@
                   }
                 ],
                 "title": "Spice"
+              },
+              "spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Spice Level"
               }
             },
             "required": [
@@ -2126,6 +2587,20 @@
                 ],
                 "default": null,
                 "title": "Max Eta Minutes"
+              },
+              "max_spice_level": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice Level"
               },
               "spice": {
                 "anyOf": [

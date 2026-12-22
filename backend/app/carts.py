@@ -71,6 +71,7 @@ def combine_constraints(current: Constraints, new: Constraints | None) -> Constr
         max_budget=tighter(current.max_budget, new.max_budget),
         max_eta_minutes=tighter(current.max_eta_minutes, new.max_eta_minutes),
         spice=new.spice or current.spice,
+        max_spice_level=tighter(current.max_spice_level, new.max_spice_level),
     )
 
 
@@ -183,7 +184,7 @@ class Carts:
         total = sum(line.line_total_minor for line in lines)
         try:
             price_policy(user, total, constraints)
-            eta_policy(eta, constraints)
+            eta_policy(eta, constraints, location_known=target is not None)
         except DomainError as error:
             handle(error)
         return CartView(

@@ -23,6 +23,7 @@ from app.config import Settings
 from app.db import Database
 from app.models import Dish, IngestionRun, Restaurant
 from app.schemas import (
+    RECOGNIZED_ALLERGENS,
     Allergens,
     CatalogId,
     FoodDiet,
@@ -40,7 +41,6 @@ Name = Annotated[str, Field(min_length=1, max_length=140)]
 LocalTime = Annotated[str, Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")]
 MAX_FILE_BYTES = 16_000_000
 OFFICIAL_SOURCE = "twiggy-genie-organizer"
-OFFICIAL_ALLERGENS = {"egg", "gluten", "milk", "peanut", "shellfish", "soy", "tree nut"}
 Rating = Annotated[float, Field(ge=0, le=5, allow_inf_nan=False)]
 PriceBand = Annotated[int, Field(ge=1, le=4)]
 Description = Annotated[str, StringConstraints(max_length=5000, strip_whitespace=False)]
@@ -204,8 +204,8 @@ class OfficialDish(Model):
     @field_validator("allergens")
     @classmethod
     def known_allergens(cls, value: list[str] | None) -> list[str] | None:
-        if value is not None and not allergens_key(value) <= OFFICIAL_ALLERGENS:
-            raise ValueError("Unsupported allergen label for organizer dataset v1")
+        if value is not None and not allergens_key(value) <= RECOGNIZED_ALLERGENS:
+            raise ValueError("Unsupported organizer allergen label")
         return value
 
     @field_validator("price", mode="before")

@@ -29,6 +29,25 @@ Rupees = Annotated[Decimal, Field(ge=0, le=1000000, decimal_places=2)]
 Allergens = Annotated[
     list[Annotated[str, Field(min_length=1, max_length=50)]], Field(max_length=20)
 ]
+RECOGNIZED_ALLERGENS = frozenset(
+    {
+        "celery",
+        "egg",
+        "fish",
+        "gluten",
+        "lupin",
+        "milk",
+        "mollusc",
+        "mustard",
+        "peanut",
+        "sesame",
+        "shellfish",
+        "soy",
+        "sulphite",
+        "tree nut",
+        "wheat",
+    }
+)
 ALLERGEN_ALIASES = {
     "peanuts": "peanut",
     "groundnut": "peanut",
@@ -41,6 +60,10 @@ ALLERGEN_ALIASES = {
     "tree-nut": "tree nut",
     "tree-nuts": "tree nut",
     "soybeans": "soy",
+    "molluscs": "mollusc",
+    "sulfite": "sulphite",
+    "sulfites": "sulphite",
+    "sulphites": "sulphite",
 }
 
 
@@ -138,6 +161,7 @@ class Constraints(Model):
     max_budget: Rupees | None = None
     max_eta_minutes: Annotated[int, Field(ge=1, le=360)] | None = None
     spice: Spice | None = None
+    max_spice_level: SpiceLevel | None = None
 
     @field_validator("allergens")
     @classmethod
@@ -147,7 +171,10 @@ class Constraints(Model):
 
 
 class Search(Constraints):
-    max_spice_level: SpiceLevel | None = None
+    restaurant_name: Annotated[str, Field(min_length=1, max_length=140)] | None = None
+    dish_name: Annotated[str, Field(min_length=1, max_length=140)] | None = None
+    include_alternatives: bool = False
+    quantity: Annotated[int, Field(ge=1, le=20)] = 1
     query: Annotated[str, Field(min_length=1, max_length=100)] | None = None
     city: Annotated[str, Field(min_length=1, max_length=80)] | None = None
     cuisine: Annotated[str, Field(min_length=1, max_length=80)] | None = None
@@ -223,6 +250,7 @@ class DishView(Model):
     jain: bool | None
     allergens: list[str] | None
     spice: Spice | None
+    spice_level: SpiceLevel | None = None
     available: bool
     prep_minutes: int | None
     eta_minutes: int | None
@@ -232,12 +260,36 @@ class RestaurantMatch(RestaurantView):
     matching_dishes: list[DishView]
 
 
-class SearchResult(Model):
+class Selection(Model):
+    status: Literal[
+        "matched", "ambiguous", "not_found", "out_of_location", "unavailable"
+    ]
+    reasons: list[Problem] = Field(default_factory=list)
+    candidates: list[RestaurantView] = Field(default_factory=list)
+
+
+class DishOption(Model):
+    restaurant: RestaurantView
+    dish: DishView
+
+
+class Alternatives(Model):
+    status: Literal["available", "no_match"]
+    options: list[DishOption]
+
+
+class Discovery(Model):
+    restaurant_resolution: Selection | None = None
+    dish_resolution: Selection | None = None
+    alternatives: Alternatives | None = None
+
+
+class SearchResult(Discovery):
     restaurants: list[RestaurantMatch]
     next_offset: int | None = None
 
 
-class Menu(Model):
+class Menu(Discovery):
     restaurant: RestaurantView
     dishes: list[DishView]
     next_offset: int | None = None
