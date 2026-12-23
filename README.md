@@ -87,7 +87,7 @@ The previous synthetic evaluation passed 40 of 40 runs across eight development 
 
 ## Submission status
 
-Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The development fixture and scripted development scenarios are synthetic. The official v1 catalogue can be imported into a separate PostgreSQL database. Official intent evaluation is pending. [Organizer catalogue import](data/README.md#official-organizer-catalogue-v1). The future Genie agent and frontend are outside this milestone. [Requirements matrix](REQUIREMENTS_MATRIX.md) · [Release gate](RELEASE_GATE.md).
+Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The development fixture and scripted development scenarios are synthetic. The official v1 catalogue can be imported into a separate PostgreSQL database. Official intent evaluation is pending. [Organizer catalogue import](data/README.md#official-organizer-catalogue-v1). The future Genie agent and frontend are outside this milestone.
 
 Codex assisted with backend implementation, migrations, MCP integration, tests, CI, documentation and this refactor. The scripted evaluation makes no model calls.
 
