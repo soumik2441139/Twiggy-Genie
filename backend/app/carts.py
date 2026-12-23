@@ -139,7 +139,9 @@ class Carts:
                 "Dish availability changed. Review the cart again.",
                 retryable=True,
             )
-        target = destination(session, user, restaurant.city_key)
+        target = destination(
+            session, user, restaurant.city_key, catalogue_checksum=restaurant.checksum
+        )
         now = self.clock() if lock_catalogue else now
         eta = None
         prep_values = [

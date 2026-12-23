@@ -57,12 +57,12 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> Identity:
         with operation("auth.resolve"):
-            authenticated = auth.resolve(
-                credentials.credentials if credentials else None
+            is_mutation = request.method != "GET"
+            return auth.resolve(
+                credentials.credentials if credentials else None,
+                rate_operation="rest-mutation" if is_mutation else None,
+                rate_limit=60 if is_mutation else None,
             )
-            if request.method != "GET":
-                auth.rate("rest-mutation", authenticated.user_id, 60)
-            return authenticated
 
     CurrentUser = Annotated[Identity, Depends(identity)]
 

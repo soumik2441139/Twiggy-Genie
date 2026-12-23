@@ -1,5 +1,7 @@
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from time import perf_counter
 from typing import Any, Generic, TypeVar
 from uuid import UUID
 
@@ -29,7 +31,7 @@ from app.schemas import (
     Search,
     SearchResult,
 )
-from app.telemetry import operation, reject
+from app.telemetry import add_serialization_duration, mcp_tool_var, operation, reject
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -161,12 +163,15 @@ def make_mcp(registry: dict[str, ToolContract]) -> StreamableHTTPSessionManager:
         ),
     )
 
+    cached_tools = tool_definitions(registry)
+
     @server.list_tools()
     async def list_tools() -> list[Tool]:
-        return tool_definitions(registry)
+        return cached_tools
 
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict[str, Any]) -> CallToolResult:
+        mcp_tool_var.set(name)
         request = server.request_context.request
         identity = request.state.identity if isinstance(request, Request) else None
         contract = registry.get(name)
@@ -198,15 +203,17 @@ def make_mcp(registry: dict[str, ToolContract]) -> StreamableHTTPSessionManager:
                 message="The operation could not complete.",
                 retryable=True,
             )
+        ser_start = perf_counter()
         envelope = contract.output if contract else Result[BaseModel]
         payload = envelope.model_validate({"data": result, "error": problem})
         # Omit only the inactive envelope member. Nested required fields may be null.
         exclude = {"data"} if problem else {"error"}
+        structured = payload.model_dump(mode="json", exclude=exclude)
+        text = json.dumps(structured, separators=(",", ":"))
+        add_serialization_duration((perf_counter() - ser_start) * 1000)
         return CallToolResult(
-            content=[
-                TextContent(type="text", text=payload.model_dump_json(exclude=exclude))
-            ],
-            structuredContent=payload.model_dump(mode="json", exclude=exclude),
+            content=[TextContent(type="text", text=text)],
+            structuredContent=structured,
             isError=problem is not None,
         )
 

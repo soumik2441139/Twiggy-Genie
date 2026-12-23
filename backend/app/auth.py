@@ -42,21 +42,28 @@ class Auth:
         self.settings = settings
         self.clock = clock
         self.passwords = PasswordHasher(time_cost=3, memory_cost=32768, parallelism=2)
-        self.dummy_hash = self.passwords.hash(token_urlsafe(32))
+        self._dummy_hash: str | None = None
 
-    def rate(self, operation: str, key: str, limit: int) -> None:
+    @property
+    def dummy_hash(self) -> str:
+        if self._dummy_hash is None:
+            self._dummy_hash = self.passwords.hash(token_urlsafe(32))
+        return self._dummy_hash
+
+    def _rate_in_session(
+        self, session: Session, operation: str, key: str, limit: int
+    ) -> None:
         minute = int(self.clock().timestamp()) // 60
         stmt = insert(RateBucket).values(
             key=digest(f"{operation}:{key}"), minute=minute, count=1
         )
-        with self.db.transaction() as session:
-            count = session.execute(
-                stmt.on_conflict_do_update(
-                    index_elements=[RateBucket.key, RateBucket.minute],
-                    set_={"count": RateBucket.count + 1},
-                    where=RateBucket.count < limit,
-                ).returning(RateBucket.count)
-            ).scalar_one_or_none()
+        count = session.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[RateBucket.key, RateBucket.minute],
+                set_={"count": RateBucket.count + 1},
+                where=RateBucket.count < limit,
+            ).returning(RateBucket.count)
+        ).scalar_one_or_none()
         if count is None:
             raise DomainError(
                 "RATE_LIMITED",
@@ -64,6 +71,10 @@ class Auth:
                 429,
                 retryable=True,
             )
+
+    def rate(self, operation: str, key: str, limit: int) -> None:
+        with self.db.transaction() as session:
+            self._rate_in_session(session, operation, key, limit)
 
     def issue(self, user: User, auth: AuthSession) -> tuple[str, str | None]:
         now = self.clock()
@@ -202,7 +213,13 @@ class Auth:
             user = self.make_user(session, data, evaluation=True)
             return EvalToken(token=self._new_session(session, user)[0])
 
-    def resolve(self, bearer: str | None) -> Identity:
+    def resolve(
+        self,
+        bearer: str | None,
+        *,
+        rate_operation: str | None = None,
+        rate_limit: int | None = None,
+    ) -> Identity:
         if not bearer or len(bearer) != 43 or not bearer.isascii():
             raise unauthorized()
         with self.db.transaction() as session:
@@ -215,7 +232,12 @@ class Auth:
             )
             if auth is None:
                 raise unauthorized()
-            return Identity(auth.user_id, auth.id)
+            identity = Identity(auth.user_id, auth.id)
+            if rate_operation is not None and rate_limit is not None:
+                self._rate_in_session(
+                    session, rate_operation, identity.user_id, rate_limit
+                )
+            return identity
 
     def refresh(self, token: str, ip: str) -> SessionTokens:
         self.rate("refresh", ip, 20)

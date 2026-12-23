@@ -40,10 +40,11 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
                         request.headers.get("authorization")
                     )
                     authenticated = await run_in_threadpool(
-                        auth.resolve, raw if scheme.lower() == "bearer" else None
-                    )
-                    await run_in_threadpool(
-                        auth.rate, "mcp-user", authenticated.user_id, 90
+                        lambda: auth.resolve(
+                            raw if scheme.lower() == "bearer" else None,
+                            rate_operation="mcp-user",
+                            rate_limit=90,
+                        )
                     )
                     request.state.identity = authenticated
             except DomainError as exc:

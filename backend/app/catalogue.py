@@ -44,6 +44,12 @@ Point = tuple[float, float]
 RankedDish = tuple[tuple[float, ...], RestaurantView, DishView]
 NAME_SUGGESTION_LIMIT = 5
 FUZZY_CANDIDATE_LIMIT = 80
+MAX_CENTROID_CACHE = 32
+_CENTROID_CACHE: dict[tuple[str, tuple[str, ...]], Point | None] = {}
+
+
+def clear_centroid_cache() -> None:
+    _CENTROID_CACHE.clear()
 
 
 def rank_key(match: RankedDish) -> tuple[tuple[float, ...], str, str]:
@@ -69,13 +75,22 @@ def point(latitude: float | None, longitude: float | None) -> Point | None:
     return latitude, longitude
 
 
-def destination(session: Session, user: User, restaurant_city: str) -> Point | None:
+def destination(
+    session: Session,
+    user: User,
+    restaurant_city: str,
+    *,
+    catalogue_checksum: str | None = None,
+) -> Point | None:
     cities = city_keys(user.city)
     if restaurant_city not in cities:
         return None
     explicit = point(user.latitude, user.longitude)
     if explicit:
         return explicit
+    cache_key = (catalogue_checksum, cities) if catalogue_checksum is not None else None
+    if cache_key is not None and cache_key in _CENTROID_CACHE:
+        return _CENTROID_CACHE[cache_key]
     row = session.execute(
         select(func.avg(Restaurant.latitude), func.avg(Restaurant.longitude)).where(
             Restaurant.city_key.in_(cities),
@@ -83,9 +98,14 @@ def destination(session: Session, user: User, restaurant_city: str) -> Point | N
             Restaurant.longitude.is_not(None),
         )
     ).one()
-    if row[0] is None or row[1] is None:
-        return None
-    return float(row[0]), float(row[1])
+    result = (
+        None if row[0] is None or row[1] is None else (float(row[0]), float(row[1]))
+    )
+    if cache_key is not None:
+        if len(_CENTROID_CACHE) >= MAX_CENTROID_CACHE:
+            _CENTROID_CACHE.clear()
+        _CENTROID_CACHE[cache_key] = result
+    return result
 
 
 def restaurant_view(row: Restaurant, now: datetime) -> RestaurantView:
@@ -145,7 +165,14 @@ class Catalogue:
                 return SearchResult(restaurants=[], restaurant_resolution=resolution)
             restaurant_id = restaurant.id if restaurant is not None else None
             rejected: dict[str, Problem] = {}
-            target = destination(session, user, city)
+            target = destination(
+                session,
+                user,
+                city,
+                catalogue_checksum=restaurant.checksum
+                if restaurant is not None
+                else None,
+            )
             grouped: dict[str, list[RankedDish]] = {}
             for match in self._ranked(
                 session, user, filters, target, now, restaurant_id, rejected
@@ -541,7 +568,9 @@ class Catalogue:
                         ],
                     ),
                 )
-            target = destination(session, user, city)
+            target = destination(
+                session, user, city, catalogue_checksum=restaurant.checksum
+            )
             rejected: dict[str, Problem] = {}
             end = filters.offset + filters.limit
             page = nsmallest(
@@ -601,6 +630,11 @@ class Catalogue:
                 dish,
                 restaurant,
                 self.clock(),
-                destination(session, user, restaurant.city_key),
+                destination(
+                    session,
+                    user,
+                    restaurant.city_key,
+                    catalogue_checksum=restaurant.checksum,
+                ),
                 self.settings.delivery_kmh,
             )
