@@ -20,6 +20,8 @@ From the repository root in PowerShell, copy the example if you do not already h
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
+Before running the commands below, set `$catalogueDir` to the local directory containing the extracted organizer JSON files. Keep catalogue files outside version control. Add `--profile-only` to validate the input without changing PostgreSQL.
+
 Run the backend with the locked dependencies.
 
 ```powershell
@@ -31,8 +33,6 @@ uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ```
 
 Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`.
-
-Before starting Uvicorn, set `$catalogueDir` to the local directory containing the extracted organizer JSON files. Keep catalogue files outside version control. Add `--profile-only` to validate the input without changing PostgreSQL.
 
 ## Evaluation login and MCP
 
