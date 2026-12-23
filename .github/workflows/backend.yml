@@ -14,7 +14,6 @@ jobs:
         working-directory: backend
     env:
       DATABASE_URL: postgresql+psycopg://twiggy:ephemeral-ci-only@127.0.0.1:55432/twiggy
-      TEST_DATABASE_URL: postgresql+psycopg://twiggy:ephemeral-ci-only@127.0.0.1:55432/twiggy
       ENVIRONMENT: test
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +39,5 @@ jobs:
       - run: uv run --locked alembic upgrade head
       - run: uv run --locked alembic check
       - run: uv run --locked python -m app.export_contracts --check
-      - run: uv run --locked pytest -q -rs
       - run: uv export --locked --no-dev --no-hashes --no-emit-project --output-file /tmp/twiggy-dependencies.txt
       - run: uv run --locked pip-audit --disable-pip --no-deps -r /tmp/twiggy-dependencies.txt

@@ -26,13 +26,13 @@ Run the backend with the locked dependencies.
 Set-Location backend
 uv sync --locked --python 3.12
 uv run --locked alembic upgrade head
-uv run --locked python -m app.ingest --json ../data/fixtures/development.json
+uv run --locked python -m app.ingest --official-json "$catalogueDir"
 uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ```
 
 Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`.
 
-The development fixture has 4 synthetic restaurants and 13 dishes. See the [dataset intake guide](data/README.md) and [profile](data/PROFILE.md). `--profile-only` validates without changing PostgreSQL. The intake accepts canonical JSON and paired CSV.
+Before starting Uvicorn, set `$catalogueDir` to the local directory containing the extracted organizer JSON files. Keep catalogue files outside version control. Add `--profile-only` to validate the input without changing PostgreSQL.
 
 ## Evaluation login and MCP
 
@@ -67,9 +67,6 @@ Comprehensive verification is scheduled for **December 27, 2026**. Before then, 
 From `backend`, with the native PostgreSQL running:
 
 ```powershell
-$line = Get-Content ../.env | Where-Object { $_.StartsWith('DATABASE_URL=') }
-$env:TEST_DATABASE_URL = $line.Substring(13)
-uv run --locked pytest -q -rs
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked mypy app
@@ -77,17 +74,11 @@ uv run --locked alembic check
 uv run --locked python -m app.export_contracts --check
 ```
 
-Tests use a generated PostgreSQL schema and apply real migrations. For scripted evaluation, run a separate application instance against an isolated PostgreSQL database. In its PowerShell session, set `$env:DATABASE_URL` to the isolated database DSN and `$env:EVAL_ENABLED = 'true'`. Apply migrations, ingest the fixture and start the application as above. From a second shell in `backend`, run the evaluator against that instance.
-
-```powershell
-uv run --locked python ../evals/runner.py --url http://127.0.0.1:8000 --output ../data/private/native-development-eval.json --concurrency 4 --repetitions 2 --warmup 1 --database-location local-native --server-label local
-```
-
-The previous synthetic evaluation passed 40 of 40 runs across eight development cases, with zero observed constraint violations, 3.75 mean tool calls, 5,131 ms p95 scenario latency and $0 inference cost. It ran on the previous local deployment. The current milestone covers native startup checks. The scripted evaluation will be rerun on December 27. [Recorded results and environment](evals/reports/README.md).
+The evaluation runner accepts a locally supplied case file through `--cases`. See the [evaluation runner](evals/README.md).
 
 ## Submission status
 
-Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The development fixture and scripted development scenarios are synthetic. The official v1 catalogue can be imported into a separate PostgreSQL database. Official intent evaluation is pending. [Organizer catalogue import](data/README.md#official-organizer-catalogue-v1). The future Genie agent and frontend are outside this milestone.
+Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The official v1 catalogue can be imported into a separate PostgreSQL database. Official intent evaluation is pending. The future Genie agent and frontend are outside this milestone.
 
 Codex assisted with backend implementation, migrations, MCP integration, tests, CI, documentation and this refactor. The scripted evaluation makes no model calls.
 

@@ -6,4 +6,9 @@ Eight development cases cover checkout, prompt-injected catalogue content, Jain 
 
 Reports describe the measured environment, samples, concurrency, warm-up, elapsed time, failures, tool counts, constraint failures and cost. Current evaluation uses zero models. Use a configured evaluation endpoint and a request budget that accommodates warm-up plus repetitions. Each case creates a fresh user.
 
-See the [local verification report](reports/README.md) for results and missed latency targets.
+
+Run from `backend` with a local case file and output path:
+
+```powershell
+uv run --locked python ../evals/runner.py --cases "$caseFile" --output "$reportFile"
+```

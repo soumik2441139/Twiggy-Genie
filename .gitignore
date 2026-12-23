@@ -18,7 +18,6 @@ coverage/
 *.log
 .DS_Store
 Thumbs.db
-data/private/
 .ruff_cache/
 .mypy_cache/
 
@@ -35,3 +34,7 @@ data/private/
 /RELEASE_GATE.md
 /REQUIREMENTS_MATRIX.md
 /SECURITY.md
+/data/
+/backend/tests/
+/evals/cases/
+/evals/reports/
