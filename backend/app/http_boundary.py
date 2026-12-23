@@ -9,7 +9,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings
 from app.db import Clock
-from app.telemetry import emit, operation, request_id
+from app.telemetry import (
+    db_duration_ms_var,
+    emit,
+    mcp_tool_var,
+    operation,
+    request_id,
+    serialization_duration_ms_var,
+)
 
 MAX_BODY = 32768
 
@@ -37,6 +44,9 @@ class Boundary:
             return
         identifier = str(uuid4())
         token = request_id.set(identifier)
+        db_token = db_duration_ms_var.set(0.0)
+        ser_token = serialization_duration_ms_var.set(0.0)
+        tool_token = mcp_tool_var.set(None)
         start = perf_counter()
         status = 500
         response_started = False
@@ -149,3 +159,6 @@ class Boundary:
                 error_type,
             )
             request_id.reset(token)
+            db_duration_ms_var.reset(db_token)
+            serialization_duration_ms_var.reset(ser_token)
+            mcp_tool_var.reset(tool_token)

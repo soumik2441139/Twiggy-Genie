@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from starlette.types import Message
 
 from app.mcp_app import create_app
+from app.telemetry import cold_start_var
 
 
 class _LambdaRuntime:
@@ -151,6 +152,7 @@ class _LambdaRuntime:
 
 
 _runtime: _LambdaRuntime | None = None
+_invocations = 0
 
 
 def _get_runtime() -> _LambdaRuntime:
@@ -161,8 +163,15 @@ def _get_runtime() -> _LambdaRuntime:
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
-    runtime = _get_runtime()
-    if event.get("source") == "aws.events" or event.get("twiggy_action") == "tick":
-        advanced = runtime.app.state.orders.tick()
-        return {"statusCode": 200, "advanced": advanced}
-    return runtime.loop.run_until_complete(runtime.handle_http(event))
+    global _invocations
+    is_cold = _invocations == 0
+    _invocations += 1
+    token = cold_start_var.set(is_cold)
+    try:
+        runtime = _get_runtime()
+        if event.get("source") == "aws.events" or event.get("twiggy_action") == "tick":
+            advanced = runtime.app.state.orders.tick()
+            return {"statusCode": 200, "advanced": advanced}
+        return runtime.loop.run_until_complete(runtime.handle_http(event))
+    finally:
+        cold_start_var.reset(token)
