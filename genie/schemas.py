@@ -22,13 +22,6 @@ class ProviderKind(StrEnum):
     MOCK = "mock"
 
 
-class ReasoningEffort(StrEnum):
-    NONE = "none"
-    LOW = "low"
-    MEDIUM = "medium"
-    HIGH = "high"
-
-
 class AgentState(StrEnum):
     IDLE = "IDLE"
     DISCOVERING = "DISCOVERING"
@@ -121,7 +114,6 @@ class TokenUsage(Schema):
 class GenerationConfig(Schema):
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
     temperature: float = Field(default=0.1, ge=0.0, le=1.0)
-    reasoning_effort: ReasoningEffort = ReasoningEffort.LOW
     enable_prompt_cache: bool = True
     timeout_seconds: float = Field(default=20.0, gt=1.0, le=60.0)
 
@@ -136,14 +128,6 @@ class ProviderResponse(Schema):
     latency_ms: float = 0.0
 
 
-class StreamEvent(Schema):
-    kind: Literal["text_delta", "tool_call", "usage", "done", "error"]
-    text: str = ""
-    tool_call: ToolCall | None = None
-    usage: TokenUsage | None = None
-    error: str | None = None
-
-
 class ToolTrace(Schema):
     tool: str
     latency_ms: float
@@ -155,7 +139,6 @@ class ModelCallTrace(Schema):
     role: ModelRole
     provider: ProviderKind
     model_id: str
-    reasoning_effort: ReasoningEffort
     latency_ms: float
     usage: TokenUsage
     fallback_used: bool = False

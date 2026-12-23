@@ -3,9 +3,9 @@
 from time import perf_counter
 from typing import Protocol
 
+from genie.config import GenieSettings
 from genie.hinglish import (
     HardConstraints,
-    SoftPreferences,
     extract_hard_constraints,
     merge_hard_constraints,
 )
@@ -56,7 +56,6 @@ class SessionMemory:
         self.messages: list[Message] = []
         self.state: AgentState = AgentState.IDLE
         self.hard_constraints: HardConstraints = HardConstraints()
-        self.soft_preferences: SoftPreferences = SoftPreferences()
         self.pending_confirmation_id: str | None = None
         self.requires_high_value_approval: bool = False
         self.user_approved_confirmation_id: str | None = None
@@ -79,11 +78,10 @@ class GenieOrchestrator:
         *,
         adapters: dict[ModelRole, ModelAdapter],
         tools: ToolExecutor,
+        settings: GenieSettings | None = None,
         breakers: CircuitBreakerRegistry | None = None,
-        max_steps: int = 6,
-        max_output_tokens: int = 512,
-        turn_deadline_seconds: float = 25.0,
     ) -> None:
+        cfg = settings or GenieSettings()
         self.adapters = adapters
         self.tools = tools
         self.breakers = breakers or CircuitBreakerRegistry()
@@ -91,9 +89,9 @@ class GenieOrchestrator:
             self.breakers,
             {role: adapter.provider for role, adapter in adapters.items()},
         )
-        self.max_steps = max_steps
-        self.max_output_tokens = max_output_tokens
-        self.turn_deadline_seconds = turn_deadline_seconds
+        self.max_steps = cfg.max_steps
+        self.max_output_tokens = cfg.max_output_tokens
+        self.turn_deadline_seconds = cfg.turn_deadline_seconds
 
     async def _invoke_with_fallback(
         self,
@@ -120,7 +118,6 @@ class GenieOrchestrator:
                     role=role,
                     provider=adapter.provider,
                     model_id=adapter.model_id,
-                    reasoning_effort=config.reasoning_effort,
                     latency_ms=resp.latency_ms,
                     usage=resp.usage,
                     fallback_used=(role == ModelRole.SECONDARY),
@@ -134,7 +131,6 @@ class GenieOrchestrator:
                     role=role,
                     provider=adapter.provider,
                     model_id=adapter.model_id,
-                    reasoning_effort=config.reasoning_effort,
                     latency_ms=0.0,
                     usage=TokenUsage(),
                     fallback_used=False,
@@ -162,7 +158,6 @@ class GenieOrchestrator:
                     role=ModelRole.SECONDARY,
                     provider=sec.provider,
                     model_id=sec.model_id,
-                    reasoning_effort=config.reasoning_effort,
                     latency_ms=resp.latency_ms,
                     usage=resp.usage,
                     fallback_used=True,
@@ -242,10 +237,7 @@ class GenieOrchestrator:
                     "The request exceeded the execution time limit. Please try again."
                 )
                 break
-            cfg = GenerationConfig(
-                max_output_tokens=self.max_output_tokens,
-                reasoning_effort=decision.reasoning_effort,
-            )
+            cfg = GenerationConfig(max_output_tokens=self.max_output_tokens)
             try:
                 resp = await self._invoke_with_fallback(
                     role=decision.role,

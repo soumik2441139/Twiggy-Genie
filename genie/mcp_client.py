@@ -103,7 +103,6 @@ class GenieMCPClient:
         self.mcp_url = mcp_url.rstrip("/")
         self._bearer = bearer_token
         self.timeout_seconds = timeout_seconds
-        self._http: httpx.AsyncClient | None = None
         self._tools: list[ToolSpec] = []
 
     async def discover_tools(self) -> list[ToolSpec]:

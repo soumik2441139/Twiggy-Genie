@@ -46,15 +46,6 @@ class GroupOrderSession(Schema):
     def total_minor(self) -> int:
         return sum(i.unit_price_minor * i.quantity for i in self.items)
 
-    def per_participant_totals(self) -> dict[str, int]:
-        totals: dict[str, int] = {}
-        for item in self.items:
-            totals[item.added_by_user_id] = (
-                totals.get(item.added_by_user_id, 0)
-                + item.unit_price_minor * item.quantity
-            )
-        return totals
-
 
 class GroupOrderManager:
     """In-memory reference manager matching the proposed PostgreSQL group-order contract."""

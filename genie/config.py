@@ -2,7 +2,7 @@
 
 Text intelligence: Amazon Nova 2 Lite (primary) + Anthropic Claude Haiku 4.5 (secondary)
 via Amazon Bedrock exclusively.
-Voice intelligence: Gemini Live API via Gemini Developer API key (no Vertex AI).
+Voice intelligence: Gemini Live API via Gemini Developer API key.
 """
 
 from typing import Literal

@@ -1,6 +1,6 @@
 """Gemini Live API real-time multimodal voice gateway bound to the shared Genie harness."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from secrets import token_urlsafe
 from typing import Literal
 
@@ -50,17 +50,6 @@ class VoiceLatencyMetrics(Schema):
     total_task_ms: float = 0.0
     audio_input_seconds: float = 0.0
     audio_output_seconds: float = 0.0
-
-
-class EphemeralTokenLease(Schema):
-    """Short-lived scoped token issued server-side so permanent Gemini keys never reach browsers."""
-
-    session_id: str
-    model_id: VoiceModelId
-    expires_at: datetime
-    ws_path: str
-    # Token value is only populated when minted by an authorized live broker.
-    ephemeral_token: str | None = Field(default=None, repr=False)
 
 
 class VoiceSession:
@@ -114,16 +103,6 @@ class VoiceGateway:
 
     def __init__(self, orchestrator: GenieOrchestrator) -> None:
         self.orchestrator = orchestrator
-
-    def prepare_ephemeral_lease(
-        self, session: VoiceSession, *, ttl_seconds: int = 300
-    ) -> EphemeralTokenLease:
-        return EphemeralTokenLease(
-            session_id=session.session_id,
-            model_id=session.config.model_id,
-            expires_at=datetime.now(UTC) + timedelta(seconds=ttl_seconds),
-            ws_path=f"/api/genie/voice/{session.session_id}/stream",
-        )
 
     async def process_transcript(
         self,

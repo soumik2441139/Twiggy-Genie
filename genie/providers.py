@@ -6,7 +6,6 @@ Text intelligence uses Amazon Bedrock exclusively:
 """
 
 import asyncio
-from collections.abc import AsyncIterator
 from time import perf_counter
 from typing import Any, Protocol
 from uuid import uuid4
@@ -25,7 +24,6 @@ from genie.schemas import (
     ProviderError,
     ProviderKind,
     ProviderResponse,
-    StreamEvent,
     TokenUsage,
     ToolCall,
     ToolSpec,
@@ -44,15 +42,6 @@ class ModelAdapter(Protocol):
         tools: list[ToolSpec],
         config: GenerationConfig,
     ) -> ProviderResponse: ...
-
-    def stream(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> AsyncIterator[StreamEvent]: ...
 
 
 class BedrockConverseAdapter:
@@ -219,27 +208,6 @@ class BedrockConverseAdapter:
             latency_ms=round((perf_counter() - t0) * 1000, 2),
         )
 
-    async def stream(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> AsyncIterator[StreamEvent]:
-        resp = await self.generate(
-            system_prompt=system_prompt,
-            messages=messages,
-            tools=tools,
-            config=config,
-        )
-        if resp.text:
-            yield StreamEvent(kind="text_delta", text=resp.text)
-        for tc in resp.tool_calls:
-            yield StreamEvent(kind="tool_call", tool_call=tc)
-        yield StreamEvent(kind="usage", usage=resp.usage)
-        yield StreamEvent(kind="done")
-
 
 class MockAdapter:
     """Zero-cost deterministic adapter for offline harness verification."""
@@ -274,24 +242,6 @@ class MockAdapter:
         if isinstance(nxt, ProviderError):
             raise nxt
         return nxt
-
-    async def stream(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> AsyncIterator[StreamEvent]:
-        resp = await self.generate(
-            system_prompt=system_prompt,
-            messages=messages,
-            tools=tools,
-            config=config,
-        )
-        if resp.text:
-            yield StreamEvent(kind="text_delta", text=resp.text)
-        yield StreamEvent(kind="done")
 
 
 def bedrock_text_adapters(

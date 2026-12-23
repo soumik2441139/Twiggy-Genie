@@ -47,15 +47,6 @@ class HardConstraints(Schema):
     detected_language: Literal["en", "hinglish"] = "en"
 
 
-class SoftPreferences(Schema):
-    """Soft preferences (e.g. weather, meal-time, cuisine cravings) that never override hard constraints."""
-
-    preferred_cuisines: list[str] = Field(default_factory=list)
-    meal_period: str | None = None
-    weather_tags: list[str] = Field(default_factory=list)
-    preferred_restaurants: list[str] = Field(default_factory=list)
-
-
 class CheckoutSignal(Schema):
     """Strict classification of user checkout utterance (prevents false voice approvals)."""
 

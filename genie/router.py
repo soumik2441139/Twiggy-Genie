@@ -9,14 +9,12 @@ from genie.schemas import (
     ModelRole,
     ProviderError,
     ProviderKind,
-    ReasoningEffort,
 )
 
 
 @dataclass(frozen=True)
 class RouteDecision:
     role: ModelRole
-    reasoning_effort: ReasoningEffort
     reason: str
 
 
@@ -40,7 +38,6 @@ class ModelRouter:
         ambiguous_candidates: bool = False,
     ) -> RouteDecision:
         _ = (user_text, state)
-        # Escalate to secondary (Claude Haiku 4.5) only for difficult tool-calling recovery.
         needs_secondary = prior_tool_errors >= 2 or (
             prior_tool_errors >= 1 and ambiguous_candidates
         )
@@ -49,7 +46,6 @@ class ModelRouter:
             if self.breakers.is_available(sec_provider):
                 return RouteDecision(
                     role=ModelRole.SECONDARY,
-                    reasoning_effort=ReasoningEffort.MEDIUM,
                     reason="difficult_tool_calling_recovery",
                 )
 
@@ -57,20 +53,17 @@ class ModelRouter:
         if primary_provider and self.breakers.is_available(primary_provider):
             return RouteDecision(
                 role=ModelRole.PRIMARY,
-                reasoning_effort=ReasoningEffort.LOW,
                 reason="standard_bedrock_nova_2_lite",
             )
 
         if ModelRole.SECONDARY in self.role_providers:
             return RouteDecision(
                 role=ModelRole.SECONDARY,
-                reasoning_effort=ReasoningEffort.LOW,
                 reason="primary_circuit_open",
             )
 
         return RouteDecision(
             role=ModelRole.PRIMARY,
-            reasoning_effort=ReasoningEffort.LOW,
             reason="primary_only_configured",
         )
 
