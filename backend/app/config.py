@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     refresh_token_seconds: int = Field(default=2_592_000, ge=300, le=7_776_000)
     confirmation_seconds: int = Field(default=300, ge=30, le=900)
     simulator_enabled: bool = True
+    simulator_on_demand: bool = False
     simulator_poll_seconds: float = Field(default=2, ge=0.1, le=120)
     simulator_step_seconds: int = Field(default=30, ge=1, le=3600)
     delivery_kmh: float = Field(default=20, gt=0, le=100)

@@ -353,11 +353,17 @@ class Orders:
             raise missing("Order")
         return row
 
+    def _maybe_tick(self) -> None:
+        if self.settings.simulator_on_demand:
+            self.tick()
+
     def track(self, identity: Identity, order_id: str) -> OrderView:
+        self._maybe_tick()
         with self.db.transaction() as session:
             return order_view(session, self._owned_order(session, identity, order_id))
 
     def cancel(self, identity: Identity, order_id: str) -> OrderView:
+        self._maybe_tick()
         with operation("order.cancel"), self.db.transaction() as session:
             order = self._owned_order(session, identity, order_id, lock=True)
             if order.status == "CANCELLED":
@@ -426,6 +432,7 @@ class Orders:
             return len(due)
 
     def events(self, identity: Identity, order_id: str, cursor: int) -> list[EventView]:
+        self._maybe_tick()
         with self.db.transaction() as session:
             self._owned_order(session, identity, order_id)
             rows = session.scalars(
@@ -441,6 +448,7 @@ class Orders:
             return [EventView.model_validate(row, from_attributes=True) for row in rows]
 
     def preferences(self, identity: Identity) -> Preferences:
+        self._maybe_tick()
         with self.db.transaction() as session:
             user = owner(session, identity)
             rows = list(
