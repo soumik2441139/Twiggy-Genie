@@ -1,6 +1,5 @@
-"""Deterministic model router: Gemini 3.8 Flash (fast), Kimi K3.1 Pro (reasoning), GPT-6 Luna (fallback)."""
+"""Deterministic Bedrock text router: Amazon Nova 2 Lite (primary) + Claude Haiku 4.5 (secondary)."""
 
-import re
 from dataclasses import dataclass
 
 from genie.resilience import CircuitBreakerRegistry
@@ -13,29 +12,16 @@ from genie.schemas import (
     ReasoningEffort,
 )
 
-COMPLEX_KEYWORDS = re.compile(
-    r"\b(compare|versus|vs\.?|cheapest\s+and|conflict|instead\s+of|alternative|"
-    r"substitute|group\s+order|split|half\s+.*half|both\s+.*and|"
-    r"plan\s+a\s+meal|combo|multiple\s+restaurants|under\s+.*\s+and\s+.*\s+minutes)\b",
-    re.IGNORECASE,
-)
-CONSTRAINT_SIGNALS = re.compile(
-    r"\b(veg|vegetarian|jain|egg|eggetarian|non-?veg|peanut|nut|dairy|milk|gluten|soy|"
-    r"allerg|mild|medium|spicy|hot|under\s*[₹rs.]*\s*\d+|budget|\d+\s*min|eta|rating)\b",
-    re.IGNORECASE,
-)
-
 
 @dataclass(frozen=True)
 class RouteDecision:
     role: ModelRole
     reasoning_effort: ReasoningEffort
-    thinking_budget_tokens: int | None
     reason: str
 
 
 class ModelRouter:
-    """Routes requests deterministically based on complexity, state, and circuit health."""
+    """Routes normal turns to Nova 2 Lite and difficult tool-recovery/failures to Claude Haiku 4.5."""
 
     def __init__(
         self,
@@ -53,74 +39,48 @@ class ModelRouter:
         prior_tool_errors: int = 0,
         ambiguous_candidates: bool = False,
     ) -> RouteDecision:
-        constraint_hits = len(CONSTRAINT_SIGNALS.findall(user_text))
-        is_complex = (
-            bool(COMPLEX_KEYWORDS.search(user_text))
-            or constraint_hits >= 3
-            or prior_tool_errors >= 1
-            or ambiguous_candidates
-            or len(user_text) > 220
+        _ = (user_text, state)
+        # Escalate to secondary (Claude Haiku 4.5) only for difficult tool-calling recovery.
+        needs_secondary = prior_tool_errors >= 2 or (
+            prior_tool_errors >= 1 and ambiguous_candidates
         )
+        if needs_secondary and ModelRole.SECONDARY in self.role_providers:
+            sec_provider = self.role_providers[ModelRole.SECONDARY]
+            if self.breakers.is_available(sec_provider):
+                return RouteDecision(
+                    role=ModelRole.SECONDARY,
+                    reasoning_effort=ReasoningEffort.MEDIUM,
+                    reason="difficult_tool_calling_recovery",
+                )
 
-        if is_complex:
-            desired = ModelRole.REASONING
-            # Start Kimi K3.1 Pro at low reasoning effort; raise only on prior errors/ambiguity.
-            effort = (
-                ReasoningEffort.MEDIUM
-                if (prior_tool_errors >= 1 or ambiguous_candidates)
-                else ReasoningEffort.LOW
-            )
-            reason = (
-                "complex_multi_constraint_or_recovery"
-                if constraint_hits >= 3 or prior_tool_errors >= 1
-                else "complex_comparison_or_ambiguity"
-            )
-            thinking = None
-        else:
-            desired = ModelRole.FAST
-            effort = ReasoningEffort.LOW
-            thinking = 256 if state in {AgentState.IDLE, AgentState.DISCOVERING} else 0
-            reason = "ordinary_commerce_request"
-
-        desired_provider = self.role_providers.get(desired)
-        if desired_provider and self.breakers.is_available(desired_provider):
+        primary_provider = self.role_providers.get(ModelRole.PRIMARY)
+        if primary_provider and self.breakers.is_available(primary_provider):
             return RouteDecision(
-                role=desired,
-                reasoning_effort=effort,
-                thinking_budget_tokens=thinking,
-                reason=reason,
-            )
-
-        # If primary provider circuit is open, fail over to GPT-6 Luna (fallback).
-        fallback_provider = self.role_providers.get(ModelRole.FALLBACK)
-        if fallback_provider and self.breakers.is_available(fallback_provider):
-            return RouteDecision(
-                role=ModelRole.FALLBACK,
+                role=ModelRole.PRIMARY,
                 reasoning_effort=ReasoningEffort.LOW,
-                thinking_budget_tokens=None,
-                reason=f"circuit_open_for_{desired.value}",
+                reason="standard_bedrock_nova_2_lite",
+            )
+
+        if ModelRole.SECONDARY in self.role_providers:
+            return RouteDecision(
+                role=ModelRole.SECONDARY,
+                reasoning_effort=ReasoningEffort.LOW,
+                reason="primary_circuit_open",
             )
 
         return RouteDecision(
-            role=desired,
-            reasoning_effort=effort,
-            thinking_budget_tokens=thinking,
-            reason=f"{reason}_no_healthy_fallback",
+            role=ModelRole.PRIMARY,
+            reasoning_effort=ReasoningEffort.LOW,
+            reason="primary_only_configured",
         )
 
     def can_fallback(self, error: ProviderError, current_role: ModelRole) -> bool:
-        """Only allow GPT-6 Luna fallback for recoverable provider/output failures."""
-        if current_role == ModelRole.FALLBACK:
+        """Allow secondary fallback only for recoverable provider/output failures."""
+        if current_role == ModelRole.SECONDARY:
             return False
         if not error.allow_fallback:
             return False
-        if error.kind in {
-            ErrorKind.AUTH_ERROR,
-            ErrorKind.POLICY_REJECTED,
-            ErrorKind.BUDGET_EXCEEDED,
-        }:
+        if error.kind in {ErrorKind.AUTH_ERROR, ErrorKind.POLICY_REJECTED}:
             return False
-        fallback_provider = self.role_providers.get(ModelRole.FALLBACK)
-        return fallback_provider is not None and self.breakers.is_available(
-            fallback_provider
-        )
+        sec_provider = self.role_providers.get(ModelRole.SECONDARY)
+        return sec_provider is not None and self.breakers.is_available(sec_provider)

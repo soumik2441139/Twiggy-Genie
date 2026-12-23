@@ -6,12 +6,12 @@ from typing import Literal
 
 from pydantic import Field
 
+from genie.config import VoiceModelId, validate_voice_model
 from genie.hinglish import classify_checkout_signal, extract_hard_constraints
 from genie.orchestrator import GenieOrchestrator, SessionMemory
 from genie.resilience import sanitize_untrusted_text
 from genie.schemas import AgentReply, Schema
 
-VoiceModelId = Literal["gemini-live-1", "gemini-4-live", "gemini-live-duplex-1"]
 VoiceLifecycleState = Literal[
     "idle",
     "connecting",
@@ -26,13 +26,16 @@ VoiceLifecycleState = Literal[
 
 class VoiceSessionConfig(Schema):
     model_id: VoiceModelId = "gemini-live-1"
-    endpoint_mode: Literal["gemini_developer_api", "vertex_ai"] = "gemini_developer_api"
+    endpoint_mode: Literal["gemini_developer_api"] = "gemini_developer_api"
     languages: list[str] = Field(default_factory=lambda: ["en-IN", "hi-IN"])
     vad_enabled: bool = True
     input_transcription: bool = True
     output_transcription: bool = True
     max_session_seconds: int = Field(default=900, ge=60, le=3600)
     idle_timeout_seconds: int = Field(default=120, ge=15, le=600)
+
+    def validate_model(self) -> str:
+        return validate_voice_model(self.model_id)
 
 
 class VoiceLatencyMetrics(Schema):

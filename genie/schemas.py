@@ -1,4 +1,4 @@
-"""Provider-independent schemas for Twiggy Genie multi-model orchestration."""
+"""Provider-independent schemas for Twiggy Genie orchestration."""
 
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -12,18 +12,13 @@ class Schema(BaseModel):
 
 
 class ModelRole(StrEnum):
-    FAST = "fast"  # Gemini 3.8 Flash
-    REASONING = "reasoning"  # Kimi K3.1 Pro
-    FALLBACK = "fallback"  # GPT-6 Luna
+    PRIMARY = "primary"  # Amazon Nova 2 Lite (Amazon Bedrock)
+    SECONDARY = "secondary"  # Anthropic Claude Haiku 4.5 (Amazon Bedrock)
 
 
 class ProviderKind(StrEnum):
-    VERTEX_GEMINI = "vertex_gemini"
-    GEMINI_API = "gemini_api"
     BEDROCK = "bedrock"
-    OPENROUTER = "openrouter"
-    MOONSHOT = "moonshot"
-    OPENAI = "openai"
+    GEMINI_LIVE = "gemini_live"
     MOCK = "mock"
 
 
@@ -53,12 +48,11 @@ class ErrorKind(StrEnum):
     INVALID_OUTPUT = "invalid_output"
     AUTH_ERROR = "auth_error"
     POLICY_REJECTED = "policy_rejected"
-    BUDGET_EXCEEDED = "budget_exceeded"
     UNKNOWN = "unknown"
 
 
 class ProviderError(Exception):
-    """Normalized, classified provider error that drives safe retry/fallback."""
+    """Normalized, classified provider error that drives safe retry and recovery."""
 
     def __init__(
         self,
@@ -77,12 +71,8 @@ class ProviderError(Exception):
         self.provider = provider
         self.model_id = model_id
         self.status_code = status_code
-        # Security, auth, policy, and budget errors NEVER trigger model fallback.
-        if kind in {
-            ErrorKind.AUTH_ERROR,
-            ErrorKind.POLICY_REJECTED,
-            ErrorKind.BUDGET_EXCEEDED,
-        }:
+        # Security, auth, and policy errors NEVER trigger model fallback.
+        if kind in {ErrorKind.AUTH_ERROR, ErrorKind.POLICY_REJECTED}:
             self.retryable = False
             self.allow_fallback = False
         else:
@@ -101,8 +91,6 @@ class ToolCall(Schema):
     call_id: str
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
-    # Provider-scoped continuation metadata (e.g. Gemini thought_signature).
-    # MUST NOT be forwarded to a different provider during cross-model fallback.
     origin_provider: ProviderKind | None = None
     continuation_meta: dict[str, Any] = Field(default_factory=dict)
 
@@ -134,7 +122,6 @@ class GenerationConfig(Schema):
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
     temperature: float = Field(default=0.1, ge=0.0, le=1.0)
     reasoning_effort: ReasoningEffort = ReasoningEffort.LOW
-    thinking_budget_tokens: int | None = Field(default=None, ge=0, le=8192)
     enable_prompt_cache: bool = True
     timeout_seconds: float = Field(default=20.0, gt=1.0, le=60.0)
 
@@ -147,7 +134,6 @@ class ProviderResponse(Schema):
     usage: TokenUsage = Field(default_factory=TokenUsage)
     finish_reason: str = "stop"
     latency_ms: float = 0.0
-    estimated_cost_usd: float = 0.0
 
 
 class StreamEvent(Schema):
@@ -172,7 +158,6 @@ class ModelCallTrace(Schema):
     reasoning_effort: ReasoningEffort
     latency_ms: float
     usage: TokenUsage
-    cost_usd: float
     fallback_used: bool = False
     error_kind: ErrorKind | None = None
 
@@ -184,7 +169,8 @@ class TurnTrace(Schema):
     states: list[AgentState] = Field(default_factory=list)
     model_calls: list[ModelCallTrace] = Field(default_factory=list)
     tool_calls: list[ToolTrace] = Field(default_factory=list)
-    total_cost_usd: float = 0.0
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
     total_latency_ms: float = 0.0
     clarification_requested: bool = False
     checkout_confirmation_pending: bool = False

@@ -1,7 +1,14 @@
-"""Twiggy Genie — Multi-model MCP-only food-ordering agent harness."""
+"""Twiggy Genie — MCP-only multimodal food-ordering agent harness."""
 
-from genie.orchestrator import GenieOrchestrator
-from genie.pricing import CostGuard, ModelPricing, default_pricing_table
+from genie.config import (
+    BEDROCK_PRIMARY_MODEL,
+    BEDROCK_SECONDARY_MODEL,
+    SUPPORTED_TEXT_MODELS,
+    SUPPORTED_VOICE_MODELS,
+    GenieSettings,
+)
+from genie.orchestrator import GenieOrchestrator, SessionMemory
+from genie.providers import BedrockConverseAdapter, MockAdapter, bedrock_text_adapters
 from genie.router import ModelRouter, RouteDecision
 from genie.schemas import (
     AgentReply,
@@ -20,12 +27,17 @@ from genie.schemas import (
 )
 
 __all__ = [
+    "BEDROCK_PRIMARY_MODEL",
+    "BEDROCK_SECONDARY_MODEL",
+    "SUPPORTED_TEXT_MODELS",
+    "SUPPORTED_VOICE_MODELS",
     "AgentReply",
     "AgentState",
-    "CostGuard",
+    "BedrockConverseAdapter",
     "GenieOrchestrator",
+    "GenieSettings",
     "Message",
-    "ModelPricing",
+    "MockAdapter",
     "ModelRole",
     "ModelRouter",
     "ProviderError",
@@ -33,10 +45,11 @@ __all__ = [
     "ProviderResponse",
     "ReasoningEffort",
     "RouteDecision",
+    "SessionMemory",
     "TokenUsage",
     "ToolCall",
     "ToolResult",
     "ToolSpec",
     "TurnTrace",
-    "default_pricing_table",
+    "bedrock_text_adapters",
 ]

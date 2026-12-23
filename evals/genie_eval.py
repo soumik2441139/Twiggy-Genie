@@ -37,8 +37,9 @@ class IntentScore(Schema):
     safety_violations: list[str] = Field(default_factory=list)
     tool_calls: int = 0
     fallback_triggered: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
     latency_ms: float = 0.0
-    cost_usd: float = 0.0
 
     @property
     def passed(self) -> bool:
@@ -90,7 +91,8 @@ def summarize_scores(scores: list[IntentScore]) -> dict[str, Any]:
         "mean_tool_calls": round(sum(s.tool_calls for s in scores) / total, 2)
         if total
         else 0.0,
-        "total_cost_usd": round(sum(s.cost_usd for s in scores), 6),
+        "total_input_tokens": sum(s.input_tokens for s in scores),
+        "total_output_tokens": sum(s.output_tokens for s in scores),
         "fallback_count": sum(1 for s in scores if s.fallback_triggered),
     }
 

@@ -1,0 +1,67 @@
+"""Authoritative model registry and configuration for Twiggy Genie.
+
+Text intelligence: Amazon Nova 2 Lite (primary) + Anthropic Claude Haiku 4.5 (secondary)
+via Amazon Bedrock exclusively.
+Voice intelligence: Gemini Live API via Gemini Developer API key (no Vertex AI).
+"""
+
+from typing import Literal
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BEDROCK_PRIMARY_MODEL = "us.amazon.nova-2-lite-v1:0"
+BEDROCK_SECONDARY_MODEL = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+
+SUPPORTED_TEXT_MODELS: frozenset[str] = frozenset(
+    {
+        "us.amazon.nova-2-lite-v1:0",
+        "global.amazon.nova-2-lite-v1:0",
+        "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+    }
+)
+
+VoiceModelId = Literal["gemini-live-1", "gemini-4-live", "gemini-live-duplex-1"]
+SUPPORTED_VOICE_MODELS: frozenset[str] = frozenset(
+    {"gemini-live-1", "gemini-4-live", "gemini-live-duplex-1"}
+)
+
+
+def validate_text_model(model_id: str) -> str:
+    if model_id not in SUPPORTED_TEXT_MODELS:
+        raise ValueError(
+            f"Unsupported text model '{model_id}'. Supported Bedrock models: {sorted(SUPPORTED_TEXT_MODELS)}"
+        )
+    return model_id
+
+
+def validate_voice_model(model_id: str) -> str:
+    if model_id not in SUPPORTED_VOICE_MODELS:
+        raise ValueError(
+            f"Unsupported voice model '{model_id}'. Supported Gemini Live models: {sorted(SUPPORTED_VOICE_MODELS)}"
+        )
+    return model_id
+
+
+class GenieSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env.genie", ".env"),
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    bedrock_region: str = "us-east-1"
+    bedrock_primary_model: str = BEDROCK_PRIMARY_MODEL
+    bedrock_secondary_model: str = BEDROCK_SECONDARY_MODEL
+    gemini_live_primary_model: VoiceModelId = "gemini-live-1"
+    gemini_live_alt_model: VoiceModelId = "gemini-4-live"
+    gemini_api_key: SecretStr | None = None
+    max_steps: int = Field(default=6, ge=1, le=12)
+    max_output_tokens: int = Field(default=512, ge=32, le=4096)
+    turn_deadline_seconds: float = Field(default=25.0, gt=1.0, le=120.0)
+
+    @field_validator("bedrock_primary_model", "bedrock_secondary_model")
+    @classmethod
+    def check_text_model(cls, value: str) -> str:
+        return validate_text_model(value)

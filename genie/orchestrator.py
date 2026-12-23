@@ -1,4 +1,4 @@
-"""Stateful bounded Genie agent orchestrator with HITL checkout confirmation and safe fallback."""
+"""Stateful bounded Genie agent orchestrator with HITL checkout confirmation and safe recovery."""
 
 from time import perf_counter
 from typing import Protocol
@@ -10,7 +10,6 @@ from genie.hinglish import (
     merge_hard_constraints,
 )
 from genie.mcp_client import MUTATING_TOOLS
-from genie.pricing import CostGuard
 from genie.providers import ModelAdapter
 from genie.resilience import CircuitBreakerRegistry, sanitize_untrusted_text
 from genie.router import ModelRouter
@@ -23,6 +22,7 @@ from genie.schemas import (
     ModelRole,
     ProviderError,
     ProviderResponse,
+    TokenUsage,
     ToolCall,
     ToolResult,
     ToolSpec,
@@ -49,7 +49,7 @@ class ToolExecutor(Protocol):
 
 
 class SessionMemory:
-    """Session-isolated, bounded conversation & checkout state."""
+    """Session-isolated, bounded conversation, constraint, and checkout state."""
 
     def __init__(self, *, max_messages: int = 24) -> None:
         self.max_messages = max_messages
@@ -60,7 +60,6 @@ class SessionMemory:
         self.pending_confirmation_id: str | None = None
         self.requires_high_value_approval: bool = False
         self.user_approved_confirmation_id: str | None = None
-        self.conversation_spend_usd: float = 0.0
 
     def append(self, message: Message) -> None:
         self.messages.append(message)
@@ -73,14 +72,13 @@ class SessionMemory:
 
 
 class GenieOrchestrator:
-    """Bounded multi-model orchestrator enforcing MCP-only commerce and HITL checkout."""
+    """Bounded orchestrator enforcing MCP-only commerce and mandatory HITL checkout."""
 
     def __init__(
         self,
         *,
         adapters: dict[ModelRole, ModelAdapter],
         tools: ToolExecutor,
-        cost_guard: CostGuard | None = None,
         breakers: CircuitBreakerRegistry | None = None,
         max_steps: int = 6,
         max_output_tokens: int = 512,
@@ -88,7 +86,6 @@ class GenieOrchestrator:
     ) -> None:
         self.adapters = adapters
         self.tools = tools
-        self.cost_guard = cost_guard or CostGuard()
         self.breakers = breakers or CircuitBreakerRegistry()
         self.router = ModelRouter(
             self.breakers,
@@ -108,11 +105,6 @@ class GenieOrchestrator:
         trace: TurnTrace,
     ) -> ProviderResponse:
         adapter = self.adapters[role]
-        self.cost_guard.check_before_call(
-            memory.conversation_spend_usd,
-            provider=adapter.provider,
-            model_id=adapter.model_id,
-        )
         try:
             resp = await adapter.generate(
                 system_prompt=SYSTEM_PROMPT,
@@ -121,11 +113,8 @@ class GenieOrchestrator:
                 config=config,
             )
             self.breakers.record_success(adapter.provider)
-            cost = self.cost_guard.estimate(adapter.model_id, resp.usage)
-            resp.estimated_cost_usd = cost
-            memory.conversation_spend_usd += cost
-            self.cost_guard.record(cost)
-            trace.total_cost_usd = round(trace.total_cost_usd + cost, 8)
+            trace.total_input_tokens += resp.usage.input_tokens
+            trace.total_output_tokens += resp.usage.output_tokens
             trace.model_calls.append(
                 ModelCallTrace(
                     role=role,
@@ -134,8 +123,7 @@ class GenieOrchestrator:
                     reasoning_effort=config.reasoning_effort,
                     latency_ms=resp.latency_ms,
                     usage=resp.usage,
-                    cost_usd=cost,
-                    fallback_used=(role == ModelRole.FALLBACK),
+                    fallback_used=(role == ModelRole.SECONDARY),
                 )
             )
             return resp
@@ -148,47 +136,35 @@ class GenieOrchestrator:
                     model_id=adapter.model_id,
                     reasoning_effort=config.reasoning_effort,
                     latency_ms=0.0,
-                    usage=ProviderResponse(
-                        provider=adapter.provider, model_id=adapter.model_id
-                    ).usage,
-                    cost_usd=0.0,
+                    usage=TokenUsage(),
                     fallback_used=False,
                     error_kind=err.kind,
                 )
             )
             if (
                 not self.router.can_fallback(err, role)
-                or ModelRole.FALLBACK not in self.adapters
+                or ModelRole.SECONDARY not in self.adapters
             ):
                 raise
-            # Safe fallback to GPT-6 Luna without losing user constraints or cart/checkout state.
-            fb = self.adapters[ModelRole.FALLBACK]
-            self.cost_guard.check_before_call(
-                memory.conversation_spend_usd,
-                provider=fb.provider,
-                model_id=fb.model_id,
-            )
-            resp = await fb.generate(
+            # Recover via secondary model (Claude Haiku 4.5) while preserving constraints & cart state.
+            sec = self.adapters[ModelRole.SECONDARY]
+            resp = await sec.generate(
                 system_prompt=SYSTEM_PROMPT,
                 messages=memory.messages,
                 tools=tool_specs,
                 config=config,
             )
-            self.breakers.record_success(fb.provider)
-            cost = self.cost_guard.estimate(fb.model_id, resp.usage)
-            resp.estimated_cost_usd = cost
-            memory.conversation_spend_usd += cost
-            self.cost_guard.record(cost)
-            trace.total_cost_usd = round(trace.total_cost_usd + cost, 8)
+            self.breakers.record_success(sec.provider)
+            trace.total_input_tokens += resp.usage.input_tokens
+            trace.total_output_tokens += resp.usage.output_tokens
             trace.model_calls.append(
                 ModelCallTrace(
-                    role=ModelRole.FALLBACK,
-                    provider=fb.provider,
-                    model_id=fb.model_id,
+                    role=ModelRole.SECONDARY,
+                    provider=sec.provider,
+                    model_id=sec.model_id,
                     reasoning_effort=config.reasoning_effort,
                     latency_ms=resp.latency_ms,
                     usage=resp.usage,
-                    cost_usd=cost,
                     fallback_used=True,
                 )
             )
@@ -269,7 +245,6 @@ class GenieOrchestrator:
             cfg = GenerationConfig(
                 max_output_tokens=self.max_output_tokens,
                 reasoning_effort=decision.reasoning_effort,
-                thinking_budget_tokens=decision.thinking_budget_tokens,
             )
             try:
                 resp = await self._invoke_with_fallback(
