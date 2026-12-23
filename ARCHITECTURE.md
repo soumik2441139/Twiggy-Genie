@@ -77,10 +77,10 @@ stateDiagram-v2
 
 Due times and history persist across restarts. Replicas claim due rows with `FOR UPDATE SKIP LOCKED` and advance one step per claim. The worker also records expired confirmations. The transactional outbox records cart, preview, expiry, ordering and cancellation changes. Authenticated per-order cursor polling exposes order events for future clients.
 
-JSON logs omit request payloads and bearer values. OTLP can correlate the transport, domain and database spans. See the [decision records](docs/adr/DECISIONS.md), [Deployment guide](docs/DEPLOYMENT.md), [Genie integration](docs/FUTURE_GENIE_INTEGRATION.md) and [voice design](docs/FUTURE_VOICE_ARCHITECTURE.md).
+JSON logs omit request payloads and bearer values. OTLP can correlate the transport, domain and database spans.
 
 ## Hosted release topology
 
-The service runs as a supervised Python process from a locked environment. A TLS reverse proxy forwards the original hostname and MCP headers to Uvicorn on a private listener. PostgreSQL can run as a native service or be managed separately. Hosted DSNs require TLS hostname verification. A migration operator applies Alembic changes before the service starts. [Deployment runbook](docs/DEPLOYMENT.md).
+The service runs as a supervised Python process from a locked environment. A TLS reverse proxy forwards the original hostname and MCP headers to Uvicorn on a private listener. PostgreSQL can run as a native service or be managed separately. Hosted DSNs require TLS hostname verification. A migration operator applies Alembic changes before the service starts.
 
 Running one Python process keeps transport and business logic in the same deployment. The host supplies Python, process supervision and HTTPS. The lockfile pins Python dependencies, while the operator is responsible for maintaining the host runtime and PostgreSQL service.

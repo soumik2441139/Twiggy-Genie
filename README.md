@@ -30,7 +30,7 @@ uv run --locked python -m app.ingest --json ../data/fixtures/development.json
 uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ```
 
-Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`. See the [deployment guide](docs/DEPLOYMENT.md).
+Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`.
 
 The development fixture has 4 synthetic restaurants and 13 dishes. See the [dataset intake guide](data/README.md) and [profile](data/PROFILE.md). `--profile-only` validates without changing PostgreSQL. The intake accepts canonical JSON and paired CSV.
 
@@ -45,7 +45,7 @@ $headers = @{ Authorization = "Bearer $($eval.token)" }
 Invoke-RestMethod -Uri http://127.0.0.1:8000/api/profile -Headers $headers
 ```
 
-For a regular local login, use `POST /api/auth/signup` with your own email, password and profile. See `http://127.0.0.1:8000/docs` or the [OpenAPI contract](contracts/openapi.json). Evaluation accounts have a revocable, expiring bearer and an immutable profile. The same bearer authenticates `/mcp` over Streamable HTTP. [MCP client and Inspector setup](docs/MCP_CLIENT_SETUP.md).
+For a regular local login, use `POST /api/auth/signup` with your own email, password and profile. See `http://127.0.0.1:8000/docs` or the [OpenAPI contract](contracts/openapi.json). Evaluation accounts have a revocable, expiring bearer and an immutable profile. The same bearer authenticates `/mcp` over Streamable HTTP.
 
 | Tool | Use |
 | --- | --- |
@@ -62,7 +62,7 @@ Pass budget amounts in rupees. Results use INR minor units for prices and totals
 
 ## Verification
 
-Comprehensive verification is scheduled for **December 27, 2026**. Before then, use only the essential build, migration, startup and health checks in the [deployment guide](docs/DEPLOYMENT.md). The commands below are for final verification.
+Comprehensive verification is scheduled for **December 27, 2026**. Before then, use only the essential build, migration, startup and health checks described above. The commands below are for final verification.
 
 From `backend`, with the native PostgreSQL running:
 
@@ -93,4 +93,4 @@ Codex assisted with backend implementation, migrations, MCP integration, tests, 
 
 ## Hosted release
 
-`main` is the canonical release branch. Hosting is on hold. Public endpoints and release evidence will be recorded after an authorized deployment. [Deployment record](docs/DEPLOYMENT.md#release-record).
+`main` is the canonical release branch. Hosting is on hold. Public endpoints and release evidence will be recorded after an authorized deployment.

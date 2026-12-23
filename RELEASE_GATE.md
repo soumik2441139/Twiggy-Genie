@@ -14,4 +14,4 @@ The backend and MCP implementation is integrated into `main`. Hosted provisionin
 
 ## December 27 verification gate
 
-Before December 27, 2026, deployment checks are dependency installation, image build, schema migration, startup, health and reachability only. Local historical test results do not certify a hosted environment. The GitHub verification job is manual-only. It retains the full suite for the scheduled date. The [deployment record](docs/DEPLOYMENT.md#release-record) distinguishes the integrated revision from any deployed revision.
+Before December 27, 2026, deployment checks are dependency installation, image build, schema migration, startup, health and reachability only. Local historical test results do not certify a hosted environment. The GitHub verification job is manual-only. It retains the full suite for the scheduled date. Record the deployed revision when hosting is available.
