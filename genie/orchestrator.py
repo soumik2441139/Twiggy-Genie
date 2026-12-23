@@ -3,6 +3,12 @@
 from time import perf_counter
 from typing import Protocol
 
+from genie.hinglish import (
+    HardConstraints,
+    SoftPreferences,
+    extract_hard_constraints,
+    merge_hard_constraints,
+)
 from genie.mcp_client import MUTATING_TOOLS
 from genie.pricing import CostGuard
 from genie.providers import ModelAdapter
@@ -49,6 +55,8 @@ class SessionMemory:
         self.max_messages = max_messages
         self.messages: list[Message] = []
         self.state: AgentState = AgentState.IDLE
+        self.hard_constraints: HardConstraints = HardConstraints()
+        self.soft_preferences: SoftPreferences = SoftPreferences()
         self.pending_confirmation_id: str | None = None
         self.requires_high_value_approval: bool = False
         self.user_approved_confirmation_id: str | None = None
@@ -230,6 +238,9 @@ class GenieOrchestrator:
             memory.approve_confirmation(approved_confirmation_id)
 
         clean_user = sanitize_untrusted_text(user_text, max_chars=1000)
+        memory.hard_constraints = merge_hard_constraints(
+            memory.hard_constraints, extract_hard_constraints(clean_user)
+        )
         memory.append(Message(role="user", text=clean_user))
         tool_specs = await self.tools.discover_tools()
 

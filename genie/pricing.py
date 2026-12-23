@@ -63,6 +63,69 @@ class ModelPricing(Schema):
 def default_pricing_table() -> dict[str, ModelPricing]:
     """Verified December 2026 rates (configurable via overrides)."""
     entries = [
+        # Text primary: Amazon Nova 2 Lite (Bedrock us-east-1, verified AVAILABLE)
+        ModelPricing(
+            model_id="us.amazon.nova-2-lite-v1:0",
+            provider=ProviderKind.BEDROCK,
+            input_per_1m=0.33,
+            output_per_1m=2.75,
+            reasoning_per_1m=2.75,
+            cache_read_per_1m=0.0825,
+            cache_write_per_1m=0.0,
+        ),
+        ModelPricing(
+            model_id="global.amazon.nova-2-lite-v1:0",
+            provider=ProviderKind.BEDROCK,
+            input_per_1m=0.30,
+            output_per_1m=2.50,
+            reasoning_per_1m=2.50,
+            cache_read_per_1m=0.075,
+            cache_write_per_1m=0.0,
+        ),
+        # Text secondary/recovery: Anthropic Claude Haiku 4.5 (Bedrock Global / US Geo)
+        ModelPricing(
+            model_id="global.anthropic.claude-haiku-4-5-20251001-v1:0",
+            provider=ProviderKind.BEDROCK,
+            input_per_1m=1.00,
+            output_per_1m=5.00,
+            reasoning_per_1m=5.00,
+            cache_read_per_1m=0.10,
+            cache_write_per_1m=1.25,
+        ),
+        ModelPricing(
+            model_id="us.anthropic.claude-haiku-4-5-20251001-v1:0",
+            provider=ProviderKind.BEDROCK,
+            input_per_1m=1.10,
+            output_per_1m=5.50,
+            reasoning_per_1m=5.50,
+            cache_read_per_1m=0.11,
+            cache_write_per_1m=1.375,
+        ),
+        # Voice candidates: Gemini Live API (configurable; subject to GCP credit verification)
+        ModelPricing(
+            model_id="gemini-live-1",
+            provider=ProviderKind.GEMINI_API,
+            input_per_1m=0.75,
+            output_per_1m=3.75,
+            reasoning_per_1m=3.75,
+            cache_read_per_1m=0.075,
+        ),
+        ModelPricing(
+            model_id="gemini-4-live",
+            provider=ProviderKind.GEMINI_API,
+            input_per_1m=0.75,
+            output_per_1m=3.75,
+            reasoning_per_1m=3.75,
+            cache_read_per_1m=0.075,
+        ),
+        ModelPricing(
+            model_id="gemini-live-duplex-1",
+            provider=ProviderKind.GEMINI_API,
+            input_per_1m=1.00,
+            output_per_1m=5.00,
+            reasoning_per_1m=5.00,
+            cache_read_per_1m=0.10,
+        ),
         # Gemini 3.8 Flash — Vertex AI / Gemini API (intro rate valid through 2026-12-31)
         ModelPricing(
             model_id="gemini-3.8-flash",

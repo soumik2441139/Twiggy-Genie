@@ -809,3 +809,15 @@ class MockAdapter:
         if resp.text:
             yield StreamEvent(kind="text_delta", text=resp.text)
         yield StreamEvent(kind="done")
+
+
+def bedrock_text_adapters(
+    *,
+    region: str = "us-east-1",
+    primary_model_id: str = "us.amazon.nova-2-lite-v1:0",
+    secondary_model_id: str = "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+) -> dict[str, ModelAdapter]:
+    """Build the approved Amazon Bedrock text adapters (Nova 2 Lite + Claude Haiku 4.5)."""
+    primary = BedrockConverseAdapter(model_id=primary_model_id, region=region)
+    secondary = BedrockConverseAdapter(model_id=secondary_model_id, region=region)
+    return {"fast": primary, "reasoning": primary, "fallback": secondary}
