@@ -34,7 +34,9 @@ Thumbs.db
 /RELEASE_GATE.md
 /REQUIREMENTS_MATRIX.md
 /SECURITY.md
-/data/
-/backend/tests/
+/data/*
+!/data/fixtures/
+/data/fixtures/*
+!/data/fixtures/development.json
 /evals/cases/
 /evals/reports/
