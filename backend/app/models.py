@@ -70,6 +70,33 @@ class AuthSession(Base):
     revoked_at: Mapped[datetime | None]
 
 
+class GenieSession(Base):
+    __tablename__ = "genie_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "state_version >= 1 AND schema_version >= 1 AND profile_version >= 1",
+            name="genie_session_versions",
+        ),
+        CheckConstraint(
+            "pg_column_size(state_json) <= 131072",
+            name="genie_session_state_size",
+        ),
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    state_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    state_version: Mapped[int] = mapped_column(Integer, default=1)
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    profile_version: Mapped[int] = mapped_column(Integer, default=1)
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
 class RateBucket(Base):
     __tablename__ = "rate_buckets"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
