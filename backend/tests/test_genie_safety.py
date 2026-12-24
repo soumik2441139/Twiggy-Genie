@@ -1236,6 +1236,14 @@ def test_deterministic_guardrail_blocks_suggesting_allergen_relaxation() -> None
     assert "peanut" not in safe.lower()
     assert "higher budget" in safe.lower()
 
+    unsafe_noun_first = "No matching restaurants found. Your peanut filter could be removed to see more options."
+    assert "higher budget" in enforce_safe_constraint_reply(unsafe_noun_first).lower()
+
+    unsafe_noun_first = (
+        "No matching restaurants found. Your peanut filter could be removed to see more options."
+    )
+    assert "higher budget" in enforce_safe_constraint_reply(unsafe_noun_first).lower()
+
     # Normal reply mentioning allergen protection must NOT be altered.
     normal = "I filtered out all dishes containing peanuts and found 2 spicy curries."
     assert enforce_safe_constraint_reply(normal) == normal

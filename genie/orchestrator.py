@@ -87,13 +87,21 @@ _TEXT_AFFIRMATIVE = re.compile(
 )
 
 # Deterministic guardrail: catches replies that suggest relaxing, dropping, removing,
-# or waiving an allergen or dietary/Jain safety restriction.
+# clearing, or waiving an allergen or dietary/Jain safety restriction (either word order).
+_RELAX_VERBS = (
+    r"(?:relax(?:ing|ed)?|remov(?:e|ing|ed)|drop(?:ping|ped)?|waiv(?:e|ing|ed)|"
+    r"loos(?:en|ening|ened)|lift(?:ing|ed)?|disabl(?:e|ing|ed)|clear(?:ing|ed)?|"
+    r"turn(?:ing)?\s+off|skip(?:ping|ped)?|ignor(?:e|ing|ed)|without|"
+    r"adjust(?:ing|ed)?|chang(?:e|ing|ed)|broaden(?:ing|ed)?|reconsider(?:ing|ed)?)"
+)
+_PROTECTED_TERMS = (
+    r"(?:allerg(?:y|en|ens|ic)|peanut|peanuts|groundnut|nut|nuts|dairy|milk|"
+    r"egg|eggs|gluten|soy|shellfish|sesame|diet(?:ary)?|veg(?:etarian)?|jain)"
+)
 _UNSAFE_RELAX_ADVICE = re.compile(
-    r"\b(?:relax(?:ing)?|remov(?:e|ing)|drop(?:ping)?|waiv(?:e|ing)|loos(?:en|ening)|"
-    r"lift(?:ing)?|disabl(?:e|ing)|skip(?:ping)?|ignor(?:e|ing)|without|adjust(?:ing)?|"
-    r"chang(?:e|ing)|broaden(?:ing)?|reconsider(?:ing)?)\b[^.!?\n]{0,80}"
-    r"\b(?:allerg(?:y|en|ens|ic)|peanut|peanuts|groundnut|nut|nuts|dairy|milk|egg|eggs|"
-    r"gluten|soy|shellfish|sesame|diet(?:ary)?|veg(?:etarian)?|jain)\b",
+    rf"(?:\b{_RELAX_VERBS}\b[^.!?\n]{{0,80}}\b{_PROTECTED_TERMS}\b|"
+    rf"\b{_PROTECTED_TERMS}\b[^.!?\n]{{0,50}}\b(?:filter|exclusion|restriction|preference|rule)\b"
+    rf"[^.!?\n]{{0,40}}\b{_RELAX_VERBS}\b)",
     re.IGNORECASE,
 )
 
