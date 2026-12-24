@@ -27,6 +27,7 @@ AWS_LWA_PORT=8080
 AWS_LWA_READINESS_CHECK_PATH=/health/ready
 ENVIRONMENT=production
 DATABASE_URL=<neon-postgresql-connection-string>
+PGSSLROOTCERT=/etc/pki/tls/certs/ca-bundle.crt
 COMMERCE_BASE_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws
 MCP_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp
 BEDROCK_REGION=us-east-1
