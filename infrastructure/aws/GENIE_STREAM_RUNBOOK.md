@@ -1,6 +1,6 @@
-# Twiggy Genie Streaming Gateway — Local Deployment & Rollback Runbook
+# Twiggy Genie Streaming Gateway — Deployment & Rollback Runbook
 
-**Status:** Prepared locally only. **Do NOT execute deployment commands without explicit owner approval.**
+**Status:** Deployed on `twiggy-genie-stream` (`us-east-1`).
 
 ## 1. Verified Runtime & AWS Lambda Web Adapter Configuration
 
