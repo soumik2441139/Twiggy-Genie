@@ -3,7 +3,7 @@
 Twiggy Genie is a six-city food commerce backend, an authenticated Streamable HTTP MCP server, and the Genie AI ordering agent built for AccioJob India AI Open 2026 (AI Engineer — Build).
 
 - **Commerce & MCP Backend (`backend/`)**: Python 3.12, FastAPI, Pydantic v2, official Python MCP SDK (`mcp==1.30.0`), SQLAlchemy 2.x, Alembic, and PostgreSQL (Neon). REST and MCP share the same deterministic policy, cart, and transactional checkout services.
-- **Genie Agent (`genie/`)**: MCP-only orchestration over Amazon Bedrock (**Amazon Nova 2 Lite** `us.amazon.nova-2-lite-v1:0` primary + **Claude Haiku 4.5** `global.anthropic.claude-haiku-4-5-20251001-v1:0` secondary fallback) for English, Hindi, and Hinglish ordering, **Gemini Live API** (`gemini-live-1`, `v1beta`) for voice, Open-Meteo + local-time contextual suggestions, and local FastAPI SSE streaming (`genie/api.py`).
+- **Genie Agent (`genie/`)**: MCP-only orchestration over Amazon Bedrock (**Amazon Nova 2 Lite** `us.amazon.nova-2-lite-v1:0` primary) + direct Google Gemini Developer API (**Gemini 4 Neon** `gemini-4-neon` secondary, thinking level `medium`; Claude Haiku 4.5 retained strictly as a disabled manual rollback) for English, Hindi, and Hinglish ordering, **Gemini Live API** (`gemini-live-1`, `v1beta`, WebRTC push-to-talk) for voice, Open-Meteo + local-time contextual suggestions, and FastAPI SSE streaming (`genie/api.py`).
 
 ## Live Production Deployment
 
@@ -15,7 +15,7 @@ Twiggy Genie is deployed on **Cloudflare Pages** (React 19 + Vite SPA), **AWS La
 - **Genie Streaming Gateway URL**: `https://a77ogzgp2ckusosb4jpuzbdg7m0qxsrk.lambda-url.us-east-1.on.aws`
 - **Health & Readiness**: `GET /health/live` and `GET /health/ready` on both gateways
 
-> Deployment status: Startup health, readiness, Neon `0005` schema, CORS, 8-tool MCP discovery, and durable session configuration (`session_durable: true`) are verified. Voice remains gated (`VOICE_ENABLED=false`) awaiting final Gemini voice model approval. End-to-end live inference & M6 evaluation are scheduled for December 27, 2026.
+> Deployment status: Startup health, readiness, Neon `0005` schema, CORS, 8-tool MCP discovery, durable sessions (`session_durable: true`), and Gemini Live voice (`VOICE_ENABLED=true`, `gemini-live-1`) are configured on production. Gemini 4 Neon (`gemini-4-neon`, thinking level `medium`) is wired as the secondary provider and remains gated (`GEMINI_SECONDARY_ENABLED=false`) until paid-tier billing eligibility is confirmed (cannot be verified without executing paid inference). End-to-end live inference, live voice, and M6 evaluation are scheduled for December 27, 2026.
 
 ## Evaluation Token & MCP Access
 
@@ -98,8 +98,8 @@ uv run --locked pytest
 | **G1** Streaming replies & visible tool trace | Deployed (`main`) | `RESPONSE_STREAM` + LWA `:30` + `fetch` `ReadableStream` SSE; live inference verification Dec 27 |
 | **G2** Past-order preference memory | Deployed (`main`) | Backed by `GET /api/profile/preferences` |
 | **G3** Live order tracking stream | Deployed (`main`) | Authenticated SSE (`Last-Event-ID`) + `GET /api/orders` active-order recovery |
-| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 |
-| **Bonus: Voice** | Deployed (disabled) | Push-to-talk WebRTC (`@google/genai`) deployed; gated (`VOICE_ENABLED=false`) awaiting final Gemini model approval |
+| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite (primary) / Gemini 4 Neon (secondary, gated until live verification) |
+| **Bonus: Voice** | Deployed (`main`) | Push-to-talk WebRTC (`@google/genai` `3.12.0`, `gemini-live-1`, `VOICE_ENABLED=true`) with UI-only checkout confirmation; live audio test Dec 27 |
 | **Bonus: Contextual recs** | Deployed (`main`) | Open-Meteo + local time grounded via MCP `search_restaurants` |
 | **Bonus: Group ordering** | Deployed (`main`) | Neon `0005` (`group_orders`, `group_order_members`, `group_order_items`), atomic host checkout, and `GroupOrderDrawer` UI |
 
@@ -126,11 +126,11 @@ npm run test:unit    # Node native SSE parser unit tests
 npm run build        # tsc -b && vite build
 ```
 
-**Production Readiness Artifacts (Prepared Locally — Awaiting Deployment Approval):**
-- **Durable Genie sessions (`0004_genie_sessions.py`, `genie/session_store.py`)**: PostgreSQL-backed `genie_sessions` table with short-transaction execution leases (`lease_owner`, `lease_expires_at`), monotonic `state_version` fencing, bounded `JSONB` state (`<= 128 KB`), interrupted-turn cart reconciliation, and `maintenance.py` cleanup. Production fails closed if `DATABASE_URL` is absent.
-- **Dedicated Genie Streaming Lambda (`infrastructure/aws/GENIE_STREAM_RUNBOOK.md`)**: Local ARM64 packaging (`build_genie_stream_package.py`), pinned AWS Lambda Web Adapter layer (`LambdaAdapterLayerArm64:30`), `InvokeMode: RESPONSE_STREAM`, and least-privilege Bedrock IAM policy (`genie-stream-iam-policy.json`). Not yet deployed.
-- **Cloudflare Pages static frontend (`frontend/public/_redirects`, `_headers`)**: SPA fallback and security headers prepared locally. No Cloudflare project created or deployed yet.
-- **Push-to-talk voice (`genie/voice.py`, `POST /api/genie/voice/turn`, `frontend/src/components/VoiceDock.tsx`)**: Lazy-loaded `@google/genai` (`3.12.0`) `InteractionWebRTCTransport` with server-enforced UI-only checkout confirmation (spoken approval never authorizes checkout). Voice remains disabled by default until the owner explicitly approves and configures `VOICE_ENABLED=true` and `GEMINI_LIVE_MODEL`.
+**Production Deployment Artifacts (Live on `main`):**
+- **Durable Genie sessions (`0004_genie_sessions.py`, `genie/session_store.py`)**: Applied on Neon `0005`; PostgreSQL-backed `genie_sessions` table with short-transaction execution leases (`lease_owner`, `lease_expires_at`), monotonic `state_version` fencing, bounded `JSONB` state (`<= 128 KB`), interrupted-turn cart reconciliation, and `maintenance.py` cleanup. Production fails closed if `DATABASE_URL` is absent.
+- **Dedicated Genie Streaming Lambda (`infrastructure/aws/GENIE_STREAM_RUNBOOK.md`)**: Deployed as `twiggy-genie-stream` (`arm64`, Python 3.12, `LambdaAdapterLayerArm64:30`, `InvokeMode: RESPONSE_STREAM`, least-privilege Bedrock IAM policy).
+- **Cloudflare Pages static frontend (`frontend/public/_redirects`, `_headers`)**: Deployed to `https://twiggy-genie-4di.pages.dev` with exact CSP `connect-src` origins and `Permissions-Policy: microphone=(self)`.
+- **Push-to-talk voice (`genie/voice.py`, `POST /api/genie/voice/turn`, `frontend/src/components/VoiceDock.tsx`)**: Lazy-loaded `@google/genai` (`3.12.0`) `InteractionWebRTCTransport` (`gemini-live-1`, `VOICE_ENABLED=true`) with server-enforced UI-only checkout confirmation (spoken approval never authorizes checkout).
 
 ## AI Usage Log
 

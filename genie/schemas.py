@@ -13,11 +13,12 @@ class Schema(BaseModel):
 
 class ModelRole(StrEnum):
     PRIMARY = "primary"  # Amazon Nova 2 Lite (Amazon Bedrock)
-    SECONDARY = "secondary"  # Anthropic Claude Haiku 4.5 (Amazon Bedrock)
+    SECONDARY = "secondary"  # Gemini 4 Neon (Gemini Developer API; Haiku rollback only)
 
 
 class ProviderKind(StrEnum):
     BEDROCK = "bedrock"
+    GEMINI = "gemini"
     GEMINI_LIVE = "gemini_live"
     MOCK = "mock"
 
@@ -116,6 +117,8 @@ class ToolCall(Schema):
     call_id: str
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
+    # Opaque base64-encoded Gemini thought signature (never fabricated, never logged, ignored by Bedrock).
+    thought_signature: str | None = Field(default=None, repr=False)
 
 
 class ToolResult(Schema):
@@ -135,6 +138,7 @@ class Message(Schema):
 class TokenUsage(Schema):
     input_tokens: int = 0
     output_tokens: int = 0
+    thinking_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
 
@@ -205,8 +209,10 @@ class ModelCallTrace(Schema):
     provider: ProviderKind
     model_id: str
     latency_ms: float
+    ttft_ms: float | None = None
     usage: TokenUsage
     fallback_used: bool = False
+    fallback_reason: str | None = None
     error_kind: ErrorKind | None = None
 
 

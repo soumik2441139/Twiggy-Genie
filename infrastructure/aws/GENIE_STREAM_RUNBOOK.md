@@ -30,12 +30,18 @@ DATABASE_URL=<neon-postgresql-connection-string>
 COMMERCE_BASE_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws
 MCP_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp
 BEDROCK_REGION=us-east-1
+GENIE_PRIMARY_PROVIDER=bedrock
 BEDROCK_PRIMARY_MODEL=us.amazon.nova-2-lite-v1:0
+GENIE_SECONDARY_PROVIDER=gemini
+GEMINI_SECONDARY_MODEL=gemini-4-neon
+GEMINI_SECONDARY_THINKING_LEVEL=medium
+GEMINI_SECONDARY_ENABLED=false
+# Manual rollback option only (never auto-routed while GENIE_SECONDARY_PROVIDER=gemini):
 BEDROCK_SECONDARY_MODEL=global.anthropic.claude-haiku-4-5-20251001-v1:0
 ALLOWED_ORIGINS=["https://<approved-cloudflare-pages-host>.pages.dev"]
 VOICE_ENABLED=false
 GEMINI_LIVE_MODEL=<awaiting-owner-approval>
-GEMINI_API_KEY=<set-only-if-voice-approved>
+GEMINI_API_KEY=<set-only-when-gemini-secondary-or-voice-approved>
 ```
 
 ## 3. Concurrency & Connection Discipline
@@ -45,6 +51,7 @@ GEMINI_API_KEY=<set-only-if-voice-approved>
 
 ## 4. Rollback Plan
 
-1. Preserve the prior working ZIP artifact (`dist/twiggy-genie-stream-prev.zip`) before any update.
-2. On regression, revert code via `aws lambda update-function-code --function-name twiggy-genie-stream --zip-file fileb://dist/twiggy-genie-stream-prev.zip --region us-east-1`.
-3. Existing commerce Lambda (`twiggy-genie-api`) remains completely independent and unaffected.
+1. Preserve the prior working ZIP artifact (`dist/twiggy-genie-stream-prev.zip`) and known-good `main` commit (`c7f7288`) before any update.
+2. **Fast disable (no redeploy)**: Set `GEMINI_SECONDARY_ENABLED=false` on `twiggy-genie-stream` so Nova 2 Lite operates solo cleanly. To manually roll back to Claude Haiku 4.5, set `GENIE_SECONDARY_PROVIDER=bedrock`.
+3. **Artifact rollback**: Revert code via `aws lambda update-function-code --function-name twiggy-genie-stream --zip-file fileb://dist/twiggy-genie-stream-prev.zip --region us-east-1`.
+4. Existing commerce Lambda (`twiggy-genie-api`) and Neon PostgreSQL remain completely independent and unaffected.

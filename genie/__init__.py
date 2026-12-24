@@ -4,6 +4,7 @@ from genie.api import create_genie_app
 from genie.config import (
     BEDROCK_PRIMARY_MODEL,
     BEDROCK_SECONDARY_MODEL,
+    GEMINI_SECONDARY_MODEL,
     SUPPORTED_TEXT_MODELS,
     SUPPORTED_VOICE_MODELS,
     GenieSettings,
@@ -13,7 +14,13 @@ from genie.orchestrator import (
     SessionMemory,
     evaluate_confirmation_turn,
 )
-from genie.providers import BedrockConverseAdapter, MockAdapter, bedrock_text_adapters
+from genie.providers import (
+    BedrockConverseAdapter,
+    GeminiDeveloperAdapter,
+    MockAdapter,
+    bedrock_text_adapters,
+    build_text_adapters,
+)
 from genie.router import can_fallback_to_secondary, select_model_role
 from genie.schemas import (
     AgentReply,
@@ -37,12 +44,14 @@ from genie.schemas import (
 __all__ = [
     "BEDROCK_PRIMARY_MODEL",
     "BEDROCK_SECONDARY_MODEL",
+    "GEMINI_SECONDARY_MODEL",
     "SUPPORTED_TEXT_MODELS",
     "SUPPORTED_VOICE_MODELS",
     "AgentReply",
     "AgentState",
     "AgentStreamEvent",
     "BedrockConverseAdapter",
+    "GeminiDeveloperAdapter",
     "GenieOrchestrator",
     "GenieSettings",
     "Message",
@@ -61,6 +70,7 @@ __all__ = [
     "ToolSpec",
     "TurnTrace",
     "bedrock_text_adapters",
+    "build_text_adapters",
     "can_fallback_to_secondary",
     "create_genie_app",
     "evaluate_confirmation_turn",

@@ -13,6 +13,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BEDROCK_PRIMARY_MODEL = "us.amazon.nova-2-lite-v1:0"
 BEDROCK_SECONDARY_MODEL = "global.anthropic.claude-haiku-4-5-20251001-v1:0"
+GEMINI_SECONDARY_MODEL = "gemini-4-neon"
 
 SUPPORTED_TEXT_MODELS: frozenset[str] = frozenset(
     {
@@ -20,6 +21,7 @@ SUPPORTED_TEXT_MODELS: frozenset[str] = frozenset(
         "global.amazon.nova-2-lite-v1:0",
         "global.anthropic.claude-haiku-4-5-20251001-v1:0",
         "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+        "gemini-4-neon",
     }
 )
 
@@ -57,6 +59,12 @@ class GenieSettings(BaseSettings):
     bedrock_region: str = "us-east-1"
     bedrock_primary_model: str = BEDROCK_PRIMARY_MODEL
     bedrock_secondary_model: str = BEDROCK_SECONDARY_MODEL
+    genie_primary_provider: Literal["bedrock"] = "bedrock"
+    genie_secondary_provider: Literal["gemini", "bedrock"] = "gemini"
+    gemini_secondary_model: str = GEMINI_SECONDARY_MODEL
+    gemini_secondary_thinking_level: Literal["low", "medium", "high"] = "medium"
+    # Disabled by default until live Gemini Neon verification & billing approval.
+    gemini_secondary_enabled: bool = False
     # Voice remains gated until the owner explicitly approves & configures a final model.
     voice_enabled: bool = False
     gemini_live_model: VoiceModelId | None = None
@@ -78,10 +86,21 @@ class GenieSettings(BaseSettings):
             raise ValueError("Wildcard '*' CORS origin is not permitted.")
         return cleaned
 
-    @field_validator("bedrock_primary_model", "bedrock_secondary_model")
+    @field_validator(
+        "bedrock_primary_model", "bedrock_secondary_model", "gemini_secondary_model"
+    )
     @classmethod
     def check_text_model(cls, value: str) -> str:
         return validate_text_model(value)
+
+    @property
+    def is_gemini_secondary_configured(self) -> bool:
+        return bool(
+            self.genie_secondary_provider == "gemini"
+            and self.gemini_secondary_enabled
+            and self.gemini_api_key is not None
+            and self.gemini_api_key.get_secret_value().strip()
+        )
 
     @property
     def is_voice_configured(self) -> bool:
