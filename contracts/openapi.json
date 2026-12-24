@@ -606,6 +606,109 @@
         "title": "DishView",
         "type": "object"
       },
+      "EvalProfileInput-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "allergens": {
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Allergens",
+            "type": "array"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "city": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "City",
+            "type": "string"
+          },
+          "diet": {
+            "enum": [
+              "veg",
+              "jain",
+              "eggetarian",
+              "nonveg"
+            ],
+            "title": "Diet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diet",
+          "allergens",
+          "city"
+        ],
+        "title": "EvalProfileInput",
+        "type": "object"
+      },
+      "EvalProfileInput-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "allergens": {
+            "items": {
+              "maxLength": 50,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Allergens",
+            "type": "array"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
+          },
+          "city": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "City",
+            "type": "string"
+          },
+          "diet": {
+            "enum": [
+              "veg",
+              "jain",
+              "eggetarian",
+              "nonveg"
+            ],
+            "title": "Diet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "diet",
+          "allergens",
+          "city"
+        ],
+        "title": "EvalProfileInput",
+        "type": "object"
+      },
       "EvalToken": {
         "additionalProperties": false,
         "properties": {
@@ -972,6 +1075,11 @@
       "Placement": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_high_value": {
+            "default": false,
+            "title": "Acknowledge High Value",
+            "type": "boolean"
+          },
           "confirmation_id": {
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Confirmation Id",
@@ -1026,7 +1134,7 @@
             "title": "Observed Through"
           },
           "profile": {
-            "$ref": "#/components/schemas/ProfileInput-Output"
+            "$ref": "#/components/schemas/EvalProfileInput-Output"
           },
           "provenance": {
             "const": "delivered_orders",
@@ -1148,8 +1256,15 @@
             "type": "array"
           },
           "budget": {
-            "title": "Budget",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget"
           },
           "city": {
             "maxLength": 80,
@@ -1208,110 +1323,14 @@
           }
         },
         "required": [
+          "id",
           "diet",
           "allergens",
           "city",
-          "budget",
-          "id",
           "version",
           "evaluation"
         ],
         "title": "Profile",
-        "type": "object"
-      },
-      "ProfileInput-Input": {
-        "additionalProperties": false,
-        "properties": {
-          "allergens": {
-            "items": {
-              "maxLength": 50,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Allergens",
-            "type": "array"
-          },
-          "budget": {
-            "anyOf": [
-              {
-                "maximum": 1000000.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Budget"
-          },
-          "city": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "City",
-            "type": "string"
-          },
-          "diet": {
-            "enum": [
-              "veg",
-              "jain",
-              "eggetarian",
-              "nonveg"
-            ],
-            "title": "Diet",
-            "type": "string"
-          }
-        },
-        "required": [
-          "diet",
-          "allergens",
-          "city",
-          "budget"
-        ],
-        "title": "ProfileInput",
-        "type": "object"
-      },
-      "ProfileInput-Output": {
-        "additionalProperties": false,
-        "properties": {
-          "allergens": {
-            "items": {
-              "maxLength": 50,
-              "minLength": 1,
-              "type": "string"
-            },
-            "maxItems": 20,
-            "title": "Allergens",
-            "type": "array"
-          },
-          "budget": {
-            "title": "Budget",
-            "type": "string"
-          },
-          "city": {
-            "maxLength": 80,
-            "minLength": 1,
-            "title": "City",
-            "type": "string"
-          },
-          "diet": {
-            "enum": [
-              "veg",
-              "jain",
-              "eggetarian",
-              "nonveg"
-            ],
-            "title": "Diet",
-            "type": "string"
-          }
-        },
-        "required": [
-          "diet",
-          "allergens",
-          "city",
-          "budget"
-        ],
-        "title": "ProfileInput",
         "type": "object"
       },
       "ProfileUpdate": {
@@ -2125,7 +2144,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProfileInput-Input"
+                "$ref": "#/components/schemas/EvalProfileInput-Input"
               }
             }
           },

@@ -26,6 +26,9 @@ Status = Literal[
 CatalogId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.:-]{1,80}$")]
 Token = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$", repr=False)]
 Rupees = Annotated[Decimal, Field(ge=0, le=1000000, decimal_places=2)]
+# Internal non-null DB sentinel (above Rupees max 100_000_000 minor units) marking
+# an evaluation profile created without an explicit user budget; bounded by MAX_TRANSACTION_MINOR.
+UNSPECIFIED_EVAL_BUDGET_MINOR = 100_000_001
 Allergens = Annotated[
     list[Annotated[str, Field(min_length=1, max_length=50)]], Field(max_length=20)
 ]
@@ -111,6 +114,19 @@ class ProfileInput(Model):
         return value
 
 
+class EvalProfileInput(Model):
+    diet: Diet
+    allergens: Allergens
+    city: Annotated[str, Field(min_length=1, max_length=80)]
+    budget: Rupees | None = None
+
+    @field_validator("allergens")
+    @classmethod
+    def validate_allergens(cls, value: list[str]) -> list[str]:
+        allergens_key(value)
+        return value
+
+
 class ProfileUpdate(ProfileInput):
     address: Annotated[str, Field(min_length=1, max_length=320)] | None = None
     latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None = None
@@ -125,8 +141,17 @@ class ProfileUpdate(ProfileInput):
         return self
 
 
-class Profile(ProfileUpdate):
+class Profile(Model):
     id: UUID
+    diet: Diet
+    allergens: Allergens
+    city: Annotated[str, Field(min_length=1, max_length=80)]
+    budget: Rupees | None = None
+    address: Annotated[str, Field(min_length=1, max_length=320)] | None = None
+    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)] | None = None
+    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)] | None = (
+        None
+    )
     version: int
     evaluation: bool
 
@@ -219,6 +244,7 @@ class Placement(Model):
     idempotency_key: (
         Annotated[str, Field(pattern=r"^[A-Za-z0-9._:-]{1,80}$")] | None
     ) = None
+    acknowledge_high_value: bool = False
 
 
 class Approval(Model):
@@ -361,7 +387,7 @@ class Frequency(Model):
 
 
 class Preferences(Model):
-    profile: ProfileInput
+    profile: EvalProfileInput
     sample_orders: int
     frequent_dishes: list[Frequency]
     frequent_restaurants: list[Frequency]
