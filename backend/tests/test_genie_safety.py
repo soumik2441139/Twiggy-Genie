@@ -774,3 +774,43 @@ def test_voice_disabled_until_model_explicitly_configured() -> None:
     assert cfg.voice_enabled is False
     assert cfg.gemini_live_model is None
     assert cfg.is_voice_configured is False
+
+
+def test_group_orders_openapi_contract_and_mcp_eight_tools_preserved() -> None:
+    """Group REST endpoints must be authenticated and official 8-tool MCP inventory preserved."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    openapi = json.loads((root / "contracts" / "openapi.json").read_text("utf-8"))
+    mcp_tools = json.loads(
+        (root / "contracts" / "mcp" / "tools.json").read_text("utf-8")
+    )
+
+    required_paths = [
+        ("/api/groups", "post"),
+        ("/api/groups/join", "post"),
+        ("/api/groups/{group_id}", "get"),
+        ("/api/groups/{group_id}/items", "post"),
+        ("/api/groups/{group_id}/items/{item_id}", "patch"),
+        ("/api/groups/{group_id}/items/{item_id}", "delete"),
+        ("/api/groups/{group_id}/leave", "post"),
+        ("/api/groups/{group_id}/cancel", "post"),
+        ("/api/groups/{group_id}/unlock", "post"),
+        ("/api/groups/{group_id}/checkout", "post"),
+    ]
+    for path, method in required_paths:
+        op = openapi["paths"][path][method]
+        assert op.get("security") == [{"HTTPBearer": []}]
+
+    # Official 8-tool MCP inventory must remain untouched (no 9th MCP tool).
+    assert len(mcp_tools["tools"]) == 8
+
+
+def test_group_checkout_request_defaults_safe_cart_preservation() -> None:
+    """GroupCheckoutRequest must default replace_existing_cart=False to protect host's cart."""
+    from app.schemas import GroupCheckoutRequest
+
+    req = GroupCheckoutRequest(expected_version=2)
+    assert req.replace_existing_cart is False
+    assert req.expected_version == 2
