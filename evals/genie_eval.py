@@ -1,10 +1,9 @@
-"""M6 natural-language evaluation runner for Twiggy Genie (official 40-intent suite).
+"""End-to-end natural-language evaluation runner for Twiggy Genie (40-intent suite).
 
-Do NOT execute paid live Bedrock runs before December 27, 2026 unless explicitly authorized.
 Supports:
-- --dry-run: validates official intents.json without invoking models or network.
-- --adapter mock: offline harness verification against local test doubles (zero paid calls).
-- --adapter bedrock --execute-live: full M6 natural-language evaluation against /api/eval/token + /mcp.
+- --dry-run: validates intents.json without invoking models or network.
+- --adapter mock: offline harness verification against local test doubles.
+- --adapter bedrock --execute-live: live evaluation against /api/eval/token + /mcp.
 """
 
 import argparse
@@ -655,8 +654,8 @@ def main() -> None:
 
     if args.adapter == "bedrock" and not args.execute_live:
         raise SystemExit(
-            "Live paid inference evaluation requires explicit --execute-live approval (scheduled Dec 27, 2026). "
-            "Use --dry-run to validate setup or --adapter mock for offline verification."
+            "Live evaluation requires --execute-live. "
+            "Use --dry-run to validate setup or --adapter mock for offline checks."
         )
 
     settings = GenieSettings()

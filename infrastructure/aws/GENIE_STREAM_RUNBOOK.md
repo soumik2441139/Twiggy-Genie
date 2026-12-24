@@ -13,7 +13,7 @@
 | Handler | `run.sh` (executable Uvicorn entrypoint inside ZIP) |
 | Lambda Web Adapter Layer (ARM64, verified) | `arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:30` |
 | Function URL `InvokeMode` | `RESPONSE_STREAM` (`AuthType: NONE`; app enforces per-user Bearer auth) |
-| Memory | `512 MB` (tune only after Dec 27 measurements) |
+| Memory | `512 MB` |
 | Timeout | `300s` (outer Lambda cap; app turn deadline `25s`, lease TTL `45s`, order stream bounded to `120 × 2s = 240s` so cleanup always completes before timeout) |
 | Provisioned Concurrency | **None** (zero fixed idle cost) |
 | CloudWatch Log Retention | `14 days` |
@@ -35,13 +35,13 @@ BEDROCK_PRIMARY_MODEL=us.amazon.nova-2-lite-v1:0
 GENIE_SECONDARY_PROVIDER=gemini
 GEMINI_SECONDARY_MODEL=gemini-4-neon
 GEMINI_SECONDARY_THINKING_LEVEL=medium
-GEMINI_SECONDARY_ENABLED=false
-# Manual rollback option only (never auto-routed while GENIE_SECONDARY_PROVIDER=gemini):
+GEMINI_SECONDARY_ENABLED=true
+# Optional manual rollback (not used while GENIE_SECONDARY_PROVIDER=gemini):
 BEDROCK_SECONDARY_MODEL=global.anthropic.claude-haiku-4-5-20251001-v1:0
-ALLOWED_ORIGINS=["https://<approved-cloudflare-pages-host>.pages.dev"]
-VOICE_ENABLED=false
-GEMINI_LIVE_MODEL=<awaiting-owner-approval>
-GEMINI_API_KEY=<set-only-when-gemini-secondary-or-voice-approved>
+ALLOWED_ORIGINS=["https://twiggy-genie-4di.pages.dev"]
+VOICE_ENABLED=true
+GEMINI_LIVE_MODEL=gemini-live-1
+GEMINI_API_KEY=<gemini-api-key>
 ```
 
 ## 3. Concurrency & Connection Discipline

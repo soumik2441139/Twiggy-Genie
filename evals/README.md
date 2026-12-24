@@ -29,7 +29,7 @@ Runs the official private natural-language intent dataset (`data/private/officia
    uv --project genie run python -m evals.genie_eval --dry-run
    ```
 2. **Offline mocked harness check (`--adapter mock`)** — Exercises runner wiring with offline test doubles (zero paid calls; never proof of live LLM quality).
-3. **Live M6 evaluation (`--adapter bedrock --execute-live`)** — **Scheduled for December 27, 2026** upon explicit inference authorization. Final M6 results remain pending until executed.
+3. **Live evaluation (`--adapter bedrock --execute-live`)** — Runs the end-to-end natural-language suite against a live commerce and MCP endpoint.
    ```powershell
    uv --project genie run python -m evals.genie_eval --adapter bedrock --execute-live --base-url https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws --output evals/reports/m6-live.json
    ```

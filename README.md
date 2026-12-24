@@ -100,7 +100,3 @@ npm run build
 Evaluation runners (see [evals/README.md](evals/README.md)):
 - `evals/runner.py`: Direct MCP flow and latency checks (no LLM calls).
 - `evals/genie_eval.py`: End-to-end natural-language evaluation across the 40 sample intents (`--dry-run` validates inputs; `--execute-live` runs the live suite).
-
-### Evaluation Results
-
-*Live 40-intent evaluation run is pending; results will be added here after execution.*

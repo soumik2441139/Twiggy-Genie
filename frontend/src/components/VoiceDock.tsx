@@ -41,7 +41,7 @@ export function VoiceDock() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Push-to-talk voice is disabled (awaiting voice model approval).
+            Push-to-talk voice is currently disabled.
           </span>
           <span className="hidden text-[10px] sm:inline">
             Text ordering is fully active.
