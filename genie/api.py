@@ -1,9 +1,9 @@
-"""Local FastAPI HTTP & genuine SSE streaming gateway for Twiggy Genie.
+"""FastAPI HTTP & genuine SSE streaming gateway for Twiggy Genie.
 
-Process-local session memory (does not persist across process restarts or replicas).
-Enforces per-user asyncio serialization, bounded idle-session eviction, shared TLS
-connection pooling without shared auth headers, G1 incremental SSE streaming, G2
-past-order preferences, G3 Last-Event-ID order tracking, and factual time/weather context.
+Uses durable PostgreSQL-backed sessions (genie_sessions) with cross-instance lease
+ownership, version fencing, and short transactions (never holding DB connections open
+during Bedrock inference, MCP calls, or SSE streaming). Development-only in-memory
+storage is never silently activated in production.
 """
 
 import asyncio
@@ -11,6 +11,8 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from secrets import token_urlsafe
 from time import monotonic
 from typing import Annotated, Any
 from uuid import UUID
@@ -28,10 +30,21 @@ from genie.mcp_client import GenieMCPClient, ToolSchemaCache
 from genie.orchestrator import GenieOrchestrator, SessionMemory
 from genie.providers import ModelAdapter, bedrock_text_adapters
 from genie.resilience import CircuitBreakerRegistry
-from genie.schemas import ModelRole, Schema
+from genie.schemas import AgentReply, ModelRole, Schema, TurnTrace
+from genie.session_store import (
+    InMemorySessionStore,
+    PostgresSessionStore,
+    SessionBusyError,
+    SessionLease,
+    SessionStorageError,
+    SessionStore,
+    StaleLeaseError,
+)
 from genie.voice import (
     LiveInteractionCredentials,
     VoiceConfigurationError,
+    VoiceGateway,
+    VoiceSession,
     VoiceSessionConfig,
     create_live_interaction_token,
 )
@@ -45,6 +58,16 @@ class ChatTurnRequest(Schema):
     approved_confirmation_id: str | None = None
 
 
+class VoiceTurnRequest(Schema):
+    """Allowlisted push-to-talk voice request; checkout approval fields are forbidden."""
+
+    voice_session_id: str = Field(min_length=4, max_length=64)
+    utterance_id: str = Field(min_length=4, max_length=80)
+    utterance: str = Field(min_length=1, max_length=800)
+    is_final: bool = True
+    is_background_speech: bool = False
+
+
 @dataclass
 class _SessionEntry:
     memory: SessionMemory
@@ -52,20 +75,43 @@ class _SessionEntry:
     last_active: float = field(default_factory=monotonic)
 
 
+@dataclass
+class _VoiceSessionBinding:
+    user_id: str
+    expires_at: datetime
+
+
+def _build_session_store(settings: GenieSettings) -> SessionStore:
+    if (
+        settings.database_url is not None
+        and settings.database_url.get_secret_value().strip()
+    ):
+        return PostgresSessionStore(settings.database_url.get_secret_value().strip())
+    if settings.environment == "production":
+        raise SessionStorageError(
+            "DATABASE_URL is required for durable Genie sessions in production."
+        )
+    return InMemorySessionStore()
+
+
 class GenieRuntime:
-    """Process-local runtime with per-user locks, bounded TTL eviction, and pooled HTTP transport."""
+    """Genie runtime with durable session store, local lock optimization, and pooled HTTP transport."""
 
     def __init__(
         self,
         settings: GenieSettings | None = None,
         *,
         adapters: dict[ModelRole, ModelAdapter] | None = None,
+        session_store: SessionStore | None = None,
         idle_ttl_seconds: float = 1800.0,
         max_sessions: int = 256,
     ) -> None:
         self.settings = settings or GenieSettings()
         self.idle_ttl_seconds = idle_ttl_seconds
         self.max_sessions = max(1, max_sessions)
+        self.session_store: SessionStore = session_store or _build_session_store(
+            self.settings
+        )
         self.breakers = CircuitBreakerRegistry()
         self.adapters = adapters or bedrock_text_adapters(
             region=self.settings.bedrock_region,
@@ -79,9 +125,37 @@ class GenieRuntime:
             limits=httpx.Limits(max_connections=32, max_keepalive_connections=16)
         )
         self._sessions: dict[str, _SessionEntry] = {}
+        self._voice_bindings: dict[str, _VoiceSessionBinding] = {}
+
+    def register_voice_session(
+        self, voice_session_id: str, user_id: str, *, ttl_seconds: int = 1800
+    ) -> None:
+        now = datetime.now(UTC)
+        expired = [k for k, v in self._voice_bindings.items() if v.expires_at <= now]
+        for k in expired:
+            self._voice_bindings.pop(k, None)
+        self._voice_bindings[voice_session_id] = _VoiceSessionBinding(
+            user_id=user_id,
+            expires_at=now + timedelta(seconds=ttl_seconds),
+        )
+
+    def verify_voice_session(self, voice_session_id: str, user_id: str) -> None:
+        binding = self._voice_bindings.get(voice_session_id)
+        if binding is None:
+            raise HTTPException(
+                status_code=401, detail="Unknown or expired voice session."
+            )
+        if binding.expires_at <= datetime.now(UTC):
+            self._voice_bindings.pop(voice_session_id, None)
+            raise HTTPException(status_code=401, detail="Voice session has expired.")
+        if binding.user_id != user_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Voice session does not belong to the authenticated user.",
+            )
 
     def evict_inactive_sessions(self, *, now: float | None = None) -> int:
-        """Evict expired or excess inactive sessions without touching active locked turns."""
+        """Evict expired or excess local lock entries without touching active locked turns."""
         t = monotonic() if now is None else now
         evicted = 0
         for uid, entry in list(self._sessions.items()):
@@ -167,6 +241,31 @@ async def _fetch_preferences(
     return None
 
 
+async def _reconcile_lease_with_cart(lease: SessionLease, mcp: GenieMCPClient) -> None:
+    """Reconcile pending confirmation against authoritative MCP cart after lease load."""
+    needs_check = (
+        lease.recovered_from_interruption
+        or lease.recovered_from_corrupt_state
+        or lease.memory.pending_binding is not None
+    )
+    if not needs_check:
+        return
+    try:
+        current_cart = await mcp.read_cart()
+    except Exception:
+        # Fail closed on pending confirmation if authoritative cart cannot be verified.
+        lease.memory.clear_pending_preview()
+        return
+    lease.memory.last_cart = current_cart
+    b = lease.memory.pending_binding
+    if b is not None and (
+        current_cart is None
+        or int(current_cart.get("version") or 0) != b.cart_version
+        or int(current_cart.get("total_minor") or 0) != b.total_minor
+    ):
+        lease.memory.clear_pending_preview()
+
+
 def _sse_frame(
     event_name: str, data: dict[str, Any], *, event_id: int | str | None = None
 ) -> str:
@@ -187,8 +286,9 @@ def create_genie_app(
     settings: GenieSettings | None = None,
     *,
     adapters: dict[ModelRole, ModelAdapter] | None = None,
+    session_store: SessionStore | None = None,
 ) -> FastAPI:
-    runtime = GenieRuntime(settings, adapters=adapters)
+    runtime = GenieRuntime(settings, adapters=adapters, session_store=session_store)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -221,9 +321,17 @@ def create_genie_app(
     def live() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/health/ready")
+    def ready() -> dict[str, Any]:
+        return {
+            "status": "ready",
+            "session_durable": runtime.session_store.is_durable,
+            "voice_available": runtime.settings.is_voice_configured,
+        }
+
     @app.get("/api/genie/context")
     async def get_context(token: str = Depends(require_bearer)) -> dict[str, Any]:
-        """Bootstrap authenticated profile, authoritative MCP cart, G2 prefs & factual time/weather context."""
+        """Bootstrap authenticated profile, authoritative MCP cart, G2 prefs & factual context."""
         profile = await _fetch_authenticated_profile(
             runtime.settings.commerce_base_url, token, runtime.transport
         )
@@ -251,6 +359,8 @@ def create_genie_app(
             "cart": cart,
             "preferences": prefs,
             "contextual_options": ctx_opts.model_dump(mode="json"),
+            "voice_available": runtime.settings.is_voice_configured,
+            "session_durable": runtime.session_store.is_durable,
         }
 
     @app.post("/api/genie/chat/stream")
@@ -258,13 +368,24 @@ def create_genie_app(
         body: ChatTurnRequest,
         token: str = Depends(require_bearer),
     ) -> StreamingResponse:
-        """Stream genuine Bedrock ConverseStream deltas serialized per-user via asyncio.Lock."""
+        """Stream genuine Bedrock ConverseStream deltas protected by cross-instance DB leases."""
         profile = await _fetch_authenticated_profile(
             runtime.settings.commerce_base_url, token, runtime.transport
         )
         user_id = str(profile["id"])
         profile_version = int(profile.get("version") or 1)
-        entry = runtime.get_session_entry(user_id, profile_version)
+
+        try:
+            lease = await runtime.session_store.acquire_lease(
+                user_id=user_id,
+                profile_version=profile_version,
+                lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
+                retention_seconds=runtime.settings.session_retention_seconds,
+            )
+        except SessionBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except SessionStorageError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
 
         mcp = runtime.make_mcp_client(token)
         orchestrator = GenieOrchestrator(
@@ -280,6 +401,11 @@ def create_genie_app(
                 f"allergens={profile.get('allergens')}, budget={profile.get('budget')}."
             )
         ]
+        if lease.recovered_from_interruption:
+            extra_parts.append(
+                "Previous turn was interrupted; authoritative cart has been refreshed. "
+                "Do not blindly replay earlier mutations."
+            )
         prefs = await _fetch_preferences(
             runtime.settings.commerce_base_url, token, runtime.transport
         )
@@ -292,17 +418,33 @@ def create_genie_app(
         extra_context = " ".join(extra_parts)
 
         async def event_generator() -> AsyncIterator[str]:
-            async with entry.lock:
-                entry.last_active = monotonic()
+            try:
+                await _reconcile_lease_with_cart(lease, mcp)
                 async for ev in orchestrator.handle_turn_stream(
                     body.message,
-                    entry.memory,
+                    lease.memory,
                     approved_confirmation_id=body.approved_confirmation_id,
                     channel="text",
                     extra_context=extra_context,
                 ):
                     yield _sse_frame(ev.event, ev.data)
-                entry.last_active = monotonic()
+                try:
+                    await runtime.session_store.save_state(
+                        lease,
+                        profile_version=profile_version,
+                        retention_seconds=runtime.settings.session_retention_seconds,
+                    )
+                except (StaleLeaseError, SessionStorageError) as exc:
+                    yield _sse_frame(
+                        "turn_error",
+                        {
+                            "code": "SESSION_SAVE_CONFLICT",
+                            "message": str(exc),
+                            "partial_output_discarded": False,
+                        },
+                    )
+            finally:
+                await runtime.session_store.release_lease(lease)
 
         return StreamingResponse(
             event_generator(),
@@ -317,7 +459,7 @@ def create_genie_app(
         after: int = 0,
         token: str = Depends(require_bearer),
     ) -> StreamingResponse:
-        """G3 live order tracking SSE stream backed by outbox_events with Last-Event-ID resume."""
+        """G3 live order tracking SSE stream (independent of conversational session lease)."""
         await _fetch_authenticated_profile(
             runtime.settings.commerce_base_url, token, runtime.transport
         )
@@ -382,16 +524,111 @@ def create_genie_app(
     async def create_voice_session(
         token: str = Depends(require_bearer),
     ) -> LiveInteractionCredentials:
-        """Mint a real Gemini Live v1beta interaction-scoped ephemeral token server-side."""
-        await _fetch_authenticated_profile(
+        """Mint a Gemini Live v1beta interaction-scoped ephemeral token bound to the user."""
+        profile = await _fetch_authenticated_profile(
             runtime.settings.commerce_base_url, token, runtime.transport
         )
-        try:
-            cfg = VoiceSessionConfig(
-                model_id=runtime.settings.gemini_live_primary_model
+        user_id = str(profile["id"])
+        if not runtime.settings.is_voice_configured:
+            raise HTTPException(
+                status_code=503,
+                detail="Voice ordering is disabled until a final Gemini Live model is configured.",
             )
-            return await create_live_interaction_token(runtime.settings, cfg)
+        assert runtime.settings.gemini_live_model is not None
+        vsid = f"vs_{token_urlsafe(12)}"
+        try:
+            cfg = VoiceSessionConfig(model_id=runtime.settings.gemini_live_model)
+            creds = await create_live_interaction_token(
+                runtime.settings, cfg, voice_session_id=vsid
+            )
         except VoiceConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
+        runtime.register_voice_session(vsid, user_id)
+        return creds
+
+    @app.post("/api/genie/voice/turn")
+    async def voice_turn(
+        body: VoiceTurnRequest,
+        token: str = Depends(require_bearer),
+    ) -> AgentReply:
+        """Process one push-to-talk voice utterance through VoiceGateway & shared durable session.
+
+        Voice turns can NEVER authorize order placement; checkout requires explicit UI confirmation.
+        """
+        profile = await _fetch_authenticated_profile(
+            runtime.settings.commerce_base_url, token, runtime.transport
+        )
+        user_id = str(profile["id"])
+        profile_version = int(profile.get("version") or 1)
+        runtime.verify_voice_session(body.voice_session_id, user_id)
+
+        try:
+            lease = await runtime.session_store.acquire_lease(
+                user_id=user_id,
+                profile_version=profile_version,
+                lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
+                retention_seconds=runtime.settings.session_retention_seconds,
+            )
+        except SessionBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except SessionStorageError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+
+        try:
+            # Deduplicate repeated voice utterance deliveries (reconnect / duplicate tool call).
+            if body.utterance_id in lease.recent_utterance_ids:
+                return AgentReply(
+                    text="",
+                    state=lease.memory.state,
+                    pending_confirmation_id=lease.memory.pending_confirmation_id,
+                    requires_high_value_approval=lease.memory.requires_high_value_approval,
+                    cart=lease.memory.last_cart,
+                    ignored=True,
+                    trace=TurnTrace(
+                        route_role=ModelRole.PRIMARY,
+                        route_reason="duplicate_voice_utterance_ignored",
+                        states=[lease.memory.state],
+                    ),
+                )
+
+            mcp = runtime.make_mcp_client(token)
+            await _reconcile_lease_with_cart(lease, mcp)
+            orchestrator = GenieOrchestrator(
+                adapters=runtime.adapters,
+                tools=mcp,
+                settings=runtime.settings,
+                breakers=runtime.breakers,
+            )
+            gateway = VoiceGateway(orchestrator)
+            vsession = VoiceSession(
+                user_id=user_id,
+                memory=lease.memory,
+                config=VoiceSessionConfig(
+                    model_id=runtime.settings.gemini_live_model or "gemini-live-1"
+                ),
+            )
+            reply = await gateway.process_transcript(
+                vsession,
+                body.utterance,
+                is_background_speech=body.is_background_speech,
+                is_final=body.is_final,
+            )
+            if not reply.ignored:
+                lease.recent_utterance_ids.append(body.utterance_id)
+                await runtime.session_store.save_state(
+                    lease,
+                    profile_version=profile_version,
+                    retention_seconds=runtime.settings.session_retention_seconds,
+                )
+            return reply
+        except StaleLeaseError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except SessionStorageError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        finally:
+            await runtime.session_store.release_lease(lease)
 
     return app
+
+
+app = create_genie_app()

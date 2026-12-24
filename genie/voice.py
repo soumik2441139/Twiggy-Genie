@@ -33,11 +33,33 @@ VoiceLifecycleState = Literal[
 ]
 
 VOICE_SYSTEM_INSTRUCTION = (
-    "You are Twiggy Genie's voice ordering interface for English, Hindi, and Hinglish speakers. "
-    "Keep spoken replies concise, quote exact INR totals, and NEVER claim an order is placed "
-    "unless the server commerce tool confirmed it. Always read back the cart preview before "
-    "asking for confirmation, and ask a second time for orders above ₹2,000."
+    "You are Twiggy Genie's push-to-talk voice interface for English, Hindi, and Hinglish speakers. "
+    "Delegate ALL food discovery, menu, cart, preview, and order-tracking requests to the single "
+    "run_genie_turn tool and speak its returned authoritative response concisely. "
+    "NEVER invent dishes, prices, availability, or order confirmations. "
+    "NEVER place an order by voice — instruct the user to tap the explicit Confirm button on screen."
 )
+
+VOICE_DELEGATION_TOOLS: list[dict[str, Any]] = [
+    {
+        "type": "function",
+        "name": "run_genie_turn",
+        "description": (
+            "Send the user's finalized food-ordering utterance to Twiggy Genie's "
+            "authoritative Bedrock + MCP backend and return the exact spoken reply."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "utterance": {
+                    "type": "string",
+                    "description": "The user's finalized spoken request.",
+                }
+            },
+            "required": ["utterance"],
+        },
+    }
+]
 
 
 class VoiceConfigurationError(RuntimeError):
@@ -58,6 +80,7 @@ class VoiceSessionConfig(Schema):
 class LiveInteractionCredentials(Schema):
     """Real interaction-scoped ephemeral token minted via Gemini Live Interactions v1beta."""
 
+    voice_session_id: str
     interaction_id: str
     auth_token: str = Field(repr=False)
     model_id: VoiceModelId
@@ -130,24 +153,29 @@ def _create_genai_client(settings: GenieSettings) -> Any:
 async def create_live_interaction_token(
     settings: GenieSettings,
     config: VoiceSessionConfig | None = None,
+    *,
+    voice_session_id: str | None = None,
 ) -> LiveInteractionCredentials:
     """Mint a real Gemini Live Interactions v1beta ephemeral auth_token server-side.
 
-    Fails closed if credentials or google-genai are missing — never returns a placeholder token.
+    Fails closed if voice is disabled, no model is explicitly configured, or credentials
+    are missing — never silently selects an unapproved production model.
     """
-    cfg = config or VoiceSessionConfig(model_id=settings.gemini_live_primary_model)
-    cfg.validate_model()
-    if cfg.model_id != "gemini-live-1":
+    if not settings.voice_enabled or settings.gemini_live_model is None:
         raise VoiceConfigurationError(
-            "Ephemeral Live Interactions tokens require gemini-live-1."
+            "Voice ordering is disabled until a final Gemini Live model is explicitly approved and configured."
         )
+    cfg = config or VoiceSessionConfig(model_id=settings.gemini_live_model)
+    cfg.validate_model()
     client = _create_genai_client(settings)
+    vsid = voice_session_id or f"vs_{token_urlsafe(12)}"
 
     def _mint() -> LiveInteractionCredentials:
         interaction = client.interactions.create(
             model=cfg.model_id,
             store=False,
             system_instruction=VOICE_SYSTEM_INSTRUCTION,
+            tools=VOICE_DELEGATION_TOOLS,
             generation_config={
                 "thinking_level": "minimal",
                 "speech_config": [{"voice": cfg.voice_name, "language": cfg.language}],
@@ -158,6 +186,7 @@ async def create_live_interaction_token(
             interaction.id, api_version="v1beta"
         )
         return LiveInteractionCredentials(
+            voice_session_id=vsid,
             interaction_id=str(interaction.id),
             auth_token=str(tok.auth_token),
             model_id=cfg.model_id,
@@ -214,22 +243,24 @@ class VoiceGateway:
             clean, awaiting_confirmation=awaiting, channel="voice"
         )
 
-        approved_cid: str | None = None
         if signal == "cancel_or_modify":
             session.memory.clear_pending_preview()
-        elif (
-            signal == "confirm"
-            and session.state != "interrupted"
-            and session.memory.pending_confirmation_id is not None
-        ):
-            approved_cid = session.memory.pending_confirmation_id
+
+        # Mandatory safety rule: spoken voice turns NEVER authorize checkout.
+        # Users must explicitly click the bound checkout confirmation button in the UI.
+        extra_voice_note = (
+            "Voice channel active: you may search, modify the cart, and call preview_order, "
+            "but NEVER place an order from speech alone. If a preview is ready, instruct the "
+            "user to tap the explicit Confirm button on screen."
+        )
 
         session.state = "thinking"
         reply = await self.orchestrator.handle_turn(
             clean,
             session.memory,
-            approved_confirmation_id=approved_cid,
+            approved_confirmation_id=None,
             channel="voice",
+            extra_context=extra_voice_note,
         )
         session.state = "speaking"
         return reply

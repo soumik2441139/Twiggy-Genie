@@ -583,3 +583,194 @@ def test_openapi_exposes_bounded_authenticated_orders_list() -> None:
     assert params["offset"]["minimum"] == 0
     assert params["offset"]["maximum"] == 1000
     assert orders_get.get("security") == [{"HTTPBearer": []}]
+
+
+def test_session_serialization_roundtrip_and_corrupt_recovery() -> None:
+    """Session serialization preserves constraints/confirmations and fails closed on corruption."""
+    from datetime import UTC, datetime, timedelta
+
+    from genie.orchestrator import SessionMemory
+    from genie.schemas import Message, PendingPreviewBinding, SessionConstraints
+    from genie.session_store import (
+        deserialize_session_memory,
+        serialize_session_memory,
+    )
+
+    mem = SessionMemory(user_id="u1", profile_version=2)
+    mem.turn_index = 3
+    mem.active_constraints = SessionConstraints(
+        diet="veg", allergens=["peanut"], max_budget=400.0
+    )
+    mem.append(Message(role="user", text="Find veg biryani"))
+    mem.append(Message(role="assistant", text="Found Biryani Express."))
+    mem.pending_binding = PendingPreviewBinding(
+        user_id="u1",
+        cart_id="cart-1",
+        confirmation_id="c" * 43,
+        cart_version=4,
+        profile_version=2,
+        total_minor=250000,
+        snapshot_digest="abc",
+        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        requires_high_value_approval=True,
+        preview_turn_index=3,
+    )
+
+    raw = serialize_session_memory(mem, recent_utterance_ids=["utt_1"])
+    restored, utt_ids, interrupted, corrupt = deserialize_session_memory(
+        raw, user_id="u1", profile_version=2
+    )
+    assert not interrupted and not corrupt
+    assert utt_ids == ["utt_1"]
+    assert restored.active_constraints.diet == "veg"
+    assert restored.pending_binding is not None
+    assert restored.pending_binding.confirmation_id == "c" * 43
+
+    # Profile version change invalidates stale confirmation automatically.
+    restored_v3, _, _, _ = deserialize_session_memory(
+        raw, user_id="u1", profile_version=3
+    )
+    assert restored_v3.pending_binding is None
+
+    # Corrupt state fails closed without restoring authorization.
+    bad, _, _, is_corrupt = deserialize_session_memory(
+        {"schema_version": 999, "messages": "invalid"},
+        user_id="u1",
+        profile_version=2,
+    )
+    assert is_corrupt
+    assert bad.pending_binding is None
+
+
+def test_session_lease_concurrency_fencing_and_stale_worker_rejection() -> None:
+    """Concurrent turns are rejected; stale workers cannot overwrite newer state."""
+    import pytest
+    from genie.session_store import (
+        InMemorySessionStore,
+        SessionBusyError,
+        StaleLeaseError,
+    )
+
+    async def run() -> None:
+        store = InMemorySessionStore()
+        lease1 = await store.acquire_lease(user_id="u1", profile_version=1)
+        with pytest.raises(SessionBusyError):
+            await store.acquire_lease(user_id="u1", profile_version=1)
+
+        await store.save_state(lease1, profile_version=1)
+        # Simulate lease expiry & takeover by another worker.
+        await store.release_lease(lease1)
+        lease2 = await store.acquire_lease(user_id="u1", profile_version=1)
+        with pytest.raises(StaleLeaseError):
+            await store.save_state(lease1, profile_version=1)
+        await store.save_state(lease2, profile_version=1)
+        await store.release_lease(lease2)
+
+    asyncio.run(run())
+
+
+def test_production_requires_durable_database_url() -> None:
+    """Production mode must fail closed if DATABASE_URL is absent (no silent in-memory)."""
+    import pytest
+    from genie.api import create_genie_app
+    from genie.config import GenieSettings
+    from genie.session_store import SessionStorageError
+
+    with pytest.raises(SessionStorageError):
+        create_genie_app(
+            GenieSettings(environment="production", database_url=None),
+            adapters={ModelRole.PRIMARY: MockAdapter()},
+        )
+
+
+def test_voice_turn_rejects_spoken_checkout_and_approval_fields() -> None:
+    """Spoken voice turns must NEVER authorize checkout, and approval fields are forbidden."""
+    from datetime import UTC, datetime, timedelta
+
+    import pytest
+    from genie.api import VoiceTurnRequest
+    from genie.orchestrator import GenieOrchestrator, SessionMemory
+    from genie.schemas import PendingPreviewBinding
+    from genie.voice import VoiceGateway, VoiceSession
+    from pydantic import ValidationError
+
+    # Allowlisted voice request rejects any checkout approval field.
+    with pytest.raises(ValidationError):
+        VoiceTurnRequest.model_validate(
+            {
+                "voice_session_id": "vs_123456",
+                "utterance_id": "utt_1234",
+                "utterance": "yes place the order",
+                "approved_confirmation_id": "a" * 43,
+            }
+        )
+
+    class _BlockOrderTools:
+        def __init__(self) -> None:
+            self.placed = False
+
+        async def discover_tools(self) -> list[ToolSpec]:
+            return [ToolSpec(name="place_order", description="place", input_schema={})]
+
+        async def execute_batch(
+            self, calls: list[ToolCall]
+        ) -> tuple[list[ToolResult], list[ToolTrace]]:
+            self.placed = True
+            return [], []
+
+    async def run() -> None:
+        tools = _BlockOrderTools()
+        mock = MockAdapter(
+            responses=[
+                ProviderResponse(
+                    provider=ProviderKind.MOCK,
+                    model_id=BEDROCK_PRIMARY_MODEL,
+                    tool_calls=[
+                        ToolCall(
+                            call_id="v1",
+                            name="place_order",
+                            arguments={"confirmation_id": "a" * 43},
+                        )
+                    ],
+                ),
+                ProviderResponse(
+                    provider=ProviderKind.MOCK,
+                    model_id=BEDROCK_PRIMARY_MODEL,
+                    text="Please tap Confirm on screen to place your order.",
+                ),
+            ]
+        )
+        orch = GenieOrchestrator(adapters={ModelRole.PRIMARY: mock}, tools=tools)
+        mem = SessionMemory(user_id="u1")
+        mem.turn_index = 1
+        mem.pending_binding = PendingPreviewBinding(
+            user_id="u1",
+            cart_id="cart-1",
+            confirmation_id="a" * 43,
+            cart_version=2,
+            profile_version=1,
+            total_minor=35000,
+            snapshot_digest="dig",
+            expires_at=datetime.now(UTC) + timedelta(minutes=10),
+            requires_high_value_approval=False,
+            preview_turn_index=1,
+        )
+        vsession = VoiceSession(user_id="u1", memory=mem)
+        gateway = VoiceGateway(orch)
+        reply = await gateway.process_transcript(
+            vsession, "Yes, place the order right now"
+        )
+        assert not tools.placed
+        assert reply.placed_order_id is None
+
+    asyncio.run(run())
+
+
+def test_voice_disabled_until_model_explicitly_configured() -> None:
+    """Default GenieSettings keeps voice gated until a final model is explicitly configured."""
+    from genie.config import GenieSettings
+
+    cfg = GenieSettings(_env_file=None)
+    assert cfg.voice_enabled is False
+    assert cfg.gemini_live_model is None
+    assert cfg.is_voice_configured is False

@@ -50,17 +50,22 @@ class GenieSettings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    environment: Literal["development", "production"] = "development"
+    database_url: SecretStr | None = None
     commerce_base_url: str = "http://127.0.0.1:8000"
     mcp_url: str = "http://127.0.0.1:8000/mcp"
     bedrock_region: str = "us-east-1"
     bedrock_primary_model: str = BEDROCK_PRIMARY_MODEL
     bedrock_secondary_model: str = BEDROCK_SECONDARY_MODEL
-    gemini_live_primary_model: VoiceModelId = "gemini-live-1"
-    gemini_live_alt_model: VoiceModelId = "gemini-4-live"
+    # Voice remains gated until the owner explicitly approves & configures a final model.
+    voice_enabled: bool = False
+    gemini_live_model: VoiceModelId | None = None
     gemini_api_key: SecretStr | None = None
     max_steps: int = Field(default=6, ge=1, le=12)
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
     turn_deadline_seconds: float = Field(default=25.0, gt=1.0, le=120.0)
+    session_lease_ttl_seconds: int = Field(default=45, ge=15, le=300)
+    session_retention_seconds: int = Field(default=86400, ge=300, le=604800)
     allowed_origins: list[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
@@ -77,3 +82,12 @@ class GenieSettings(BaseSettings):
     @classmethod
     def check_text_model(cls, value: str) -> str:
         return validate_text_model(value)
+
+    @property
+    def is_voice_configured(self) -> bool:
+        return bool(
+            self.voice_enabled
+            and self.gemini_live_model is not None
+            and self.gemini_api_key is not None
+            and self.gemini_api_key.get_secret_value().strip()
+        )

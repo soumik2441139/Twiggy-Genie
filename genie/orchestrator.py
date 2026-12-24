@@ -462,10 +462,14 @@ class GenieOrchestrator:
         if signal == "cancel_or_modify":
             # Contradictory refusal/modification always fails closed even if a UI field was sent.
             memory.clear_pending_preview()
-        elif approved_confirmation_id:
-            memory.record_user_confirmation(confirmation_id=approved_confirmation_id)
-        elif signal == "confirm" and awaiting_now:
-            memory.record_user_confirmation()
+        elif channel != "voice":
+            # Voice turns can NEVER authorize checkout; explicit UI confirmation is mandatory.
+            if approved_confirmation_id:
+                memory.record_user_confirmation(
+                    confirmation_id=approved_confirmation_id
+                )
+            elif signal == "confirm" and awaiting_now:
+                memory.record_user_confirmation()
 
         memory.append(Message(role="user", text=clean_user))
 
