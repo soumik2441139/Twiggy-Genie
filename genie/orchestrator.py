@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from genie.config import GenieSettings
 from genie.mcp_client import MUTATING_TOOLS, READ_ONLY_TOOLS, TOOL_OPERATION_LABELS
@@ -40,7 +41,10 @@ from genie.schemas import (
 )
 
 SYSTEM_PROMPT = (
-    "You are Genie, Twiggy's food-ordering assistant across 6 Indian cities. "
+    "You are Genie, Twiggy's food-ordering assistant across 6 Indian cities: "
+    "Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune. "
+    "NEVER invent unsupported cities (such as Kolkata or Ahmedabad) and NEVER claim that any of these 6 supported cities is unserved. "
+    "If search_restaurants returns an empty list for one of these 6 cities, explain clearly that no matching restaurants are currently open at this IST hour or within the requested dish/budget filter — never say delivery is unavailable in that city. "
     "Understand English, Hindi, and Hinglish naturally, and reply in the user's preferred language. "
     "Use ONLY the provided 8 MCP tools for all discovery, menu, cart, preview, checkout, tracking, and cancellation actions. "
     "When the user states dietary (veg, jain, eggetarian, nonveg), allergen, budget, spice, or ETA "
@@ -815,10 +819,15 @@ class GenieOrchestrator:
                             and not (data.get("restaurants") or [])
                         ) or (tc.name == "get_menu" and not (data.get("items") or []))
                         if empty_results and isinstance(res.payload, dict):
+                            ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime(
+                                "%I:%M %p IST"
+                            )
                             res.payload["safety_note"] = (
-                                "No open matches right now (restaurants may be closed at the current IST hour "
-                                "or outside the budget/dish filter). Keep all allergen and dietary/Jain "
-                                "restrictions strictly enforced; NEVER suggest relaxing or removing them — "
+                                f"No open matching restaurants or dishes right now (current time: {ist_now}). "
+                                "Twiggy serves Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune — "
+                                "NEVER claim one of those 6 cities is unserved and NEVER invent other cities (like Kolkata or Ahmedabad). "
+                                "Explain honestly that matching restaurants are currently closed at this hour or outside the budget/dish filter. "
+                                "Keep all allergen and dietary/Jain restrictions strictly enforced; NEVER suggest relaxing or removing them — "
                                 "only suggest a higher budget, another dish/cuisine, or checking back during open hours."
                             )
                         r_status = (data.get("restaurant_resolution") or {}).get(
