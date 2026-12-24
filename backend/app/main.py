@@ -17,6 +17,7 @@ from app.catalogue import Catalogue
 from app.config import Settings
 from app.db import Clock, Database, utcnow
 from app.errors import DomainError
+from app.groups import Groups
 from app.http_boundary import Boundary
 from app.orders import Orders
 from app.schemas import Problem
@@ -40,6 +41,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     catalogue = Catalogue(db, settings, clock)
     carts = Carts(db, settings, clock)
     orders = Orders(db, settings, clock, carts)
+    groups = Groups(db, settings, clock, carts, orders)
 
     async def simulator() -> None:
         while True:
@@ -75,6 +77,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
     app.state.auth = auth
     app.state.catalogue = catalogue
     app.state.carts = carts
+    app.state.groups = groups
     app.add_middleware(Boundary, settings=settings, clock=clock)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     if settings.allowed_origins:
@@ -82,7 +85,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
             CORSMiddleware,
             allow_origins=settings.allowed_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Authorization", "Content-Type", "MCP-Protocol-Version"],
         )
 
@@ -109,11 +112,11 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         with db.transaction() as session:
             session.execute(
                 text(
-                    "SELECT 1 FROM alembic_version WHERE version_num IN ('0003', '0004')"
+                    "SELECT 1 FROM alembic_version WHERE version_num IN ('0003', '0004', '0005')"
                 )
             ).scalar_one()
         return {"status": "ready"}
 
-    app.include_router(routes(auth, catalogue, carts, orders))
+    app.include_router(routes(auth, catalogue, carts, orders, groups))
 
     return app
