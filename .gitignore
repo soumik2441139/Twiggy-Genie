@@ -20,6 +20,7 @@ coverage/
 Thumbs.db
 .ruff_cache/
 .mypy_cache/
+*.tsbuildinfo
 
 # Private local development and agent coordination
 /.internal/
