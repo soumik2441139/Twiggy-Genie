@@ -447,11 +447,16 @@ def create_genie_app(
         profile_version = int(profile.get("version") or 1)
 
         try:
-            lease = await runtime.session_store.acquire_lease(
-                user_id=user_id,
-                profile_version=profile_version,
-                lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
-                retention_seconds=runtime.settings.session_retention_seconds,
+            lease, prefs = await asyncio.gather(
+                runtime.session_store.acquire_lease(
+                    user_id=user_id,
+                    profile_version=profile_version,
+                    lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
+                    retention_seconds=runtime.settings.session_retention_seconds,
+                ),
+                _fetch_preferences(
+                    runtime.settings.commerce_base_url, token, runtime.transport
+                ),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -477,9 +482,6 @@ def create_genie_app(
                 "Previous turn was interrupted; authoritative cart has been refreshed. "
                 "Do not blindly replay earlier mutations."
             )
-        prefs = await _fetch_preferences(
-            runtime.settings.commerce_base_url, token, runtime.transport
-        )
         if prefs and int(prefs.get("sample_orders") or 0) > 0:
             extra_parts.append(
                 f"Past delivered-order preference summary (G2, soft preference only): "
@@ -509,6 +511,7 @@ def create_genie_app(
         extra_context = " ".join(extra_parts)
 
         async def event_generator() -> AsyncIterator[str]:
+            released = False
             try:
                 await _reconcile_lease_with_cart(lease, mcp)
                 async for ev in orchestrator.handle_turn_stream(
@@ -524,7 +527,9 @@ def create_genie_app(
                         lease,
                         profile_version=profile_version,
                         retention_seconds=runtime.settings.session_retention_seconds,
+                        release_lease=True,
                     )
+                    released = True
                 except (StaleLeaseError, SessionStorageError) as exc:
                     yield _sse_frame(
                         "turn_error",
@@ -535,7 +540,8 @@ def create_genie_app(
                         },
                     )
             finally:
-                await runtime.session_store.release_lease(lease)
+                if not released:
+                    await runtime.session_store.release_lease(lease)
 
         return StreamingResponse(
             event_generator(),
@@ -653,17 +659,23 @@ def create_genie_app(
         runtime.verify_voice_session(body.voice_session_id, user_id)
 
         try:
-            lease = await runtime.session_store.acquire_lease(
-                user_id=user_id,
-                profile_version=profile_version,
-                lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
-                retention_seconds=runtime.settings.session_retention_seconds,
+            lease, prefs = await asyncio.gather(
+                runtime.session_store.acquire_lease(
+                    user_id=user_id,
+                    profile_version=profile_version,
+                    lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
+                    retention_seconds=runtime.settings.session_retention_seconds,
+                ),
+                _fetch_preferences(
+                    runtime.settings.commerce_base_url, token, runtime.transport
+                ),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except SessionStorageError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
 
+        released = False
         try:
             # Deduplicate repeated voice utterance deliveries (reconnect / duplicate tool call).
             if body.utterance_id in lease.recent_utterance_ids:
@@ -709,14 +721,17 @@ def create_genie_app(
                     lease,
                     profile_version=profile_version,
                     retention_seconds=runtime.settings.session_retention_seconds,
+                    release_lease=True,
                 )
+                released = True
             return reply
         except StaleLeaseError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
         except SessionStorageError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
         finally:
-            await runtime.session_store.release_lease(lease)
+            if not released:
+                await runtime.session_store.release_lease(lease)
 
     return app
 

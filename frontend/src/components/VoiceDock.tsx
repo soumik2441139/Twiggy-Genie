@@ -25,6 +25,17 @@ export function VoiceDock() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
+    // Warm-prefetch the voice bundle in the background once the workspace is idle
+    // so clicking "Enable Push-to-Talk Voice" has zero JS download delay.
+    if (!voiceAvailable) return;
+    const timer = window.setTimeout(() => {
+      void import("../voice/geminiLive").catch(() => {});
+      void import("@google/genai").catch(() => {});
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [voiceAvailable]);
+
+  useEffect(() => {
     const onBlur = () => {
       clientRef.current?.setPushToTalkActive(false);
     };

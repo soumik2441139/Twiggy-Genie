@@ -205,6 +205,7 @@ class SessionStore(Protocol):
         profile_version: int,
         retention_seconds: int = 86400,
         in_flight_mutation: str | None = None,
+        release_lease: bool = False,
     ) -> None: ...
 
     async def release_lease(self, lease: SessionLease) -> None: ...
@@ -305,6 +306,7 @@ class InMemorySessionStore:
         profile_version: int,
         retention_seconds: int = 86400,
         in_flight_mutation: str | None = None,
+        release_lease: bool = False,
     ) -> None:
         async with self._lock:
             row = self._rows.get(lease.user_id)
@@ -326,6 +328,9 @@ class InMemorySessionStore:
             row["profile_version"] = profile_version
             row["updated_at"] = now
             row["expires_at"] = now + timedelta(seconds=retention_seconds)
+            if release_lease:
+                row["lease_owner"] = None
+                row["lease_expires_at"] = None
             lease.state_version = int(row["state_version"])
 
     async def release_lease(self, lease: SessionLease) -> None:
@@ -543,6 +548,7 @@ class PostgresSessionStore:
         profile_version: int,
         retention_seconds: int,
         in_flight_mutation: str | None,
+        release_lease: bool,
     ) -> int:
         serialized = json.dumps(
             serialize_session_memory(
@@ -552,10 +558,13 @@ class PostgresSessionStore:
             ),
             separators=(",", ":"),
         )
+        lease_sql = (
+            ", lease_owner = NULL, lease_expires_at = NULL" if release_lease else ""
+        )
         try:
             with self._connect() as conn, conn.cursor() as cur:
                 cur.execute(
-                    """
+                    f"""
                     UPDATE genie_sessions
                     SET state_json = %s::jsonb,
                         state_version = state_version + 1,
@@ -563,6 +572,7 @@ class PostgresSessionStore:
                         profile_version = %s,
                         updated_at = NOW(),
                         expires_at = NOW() + (%s * INTERVAL '1 second')
+                        {lease_sql}
                     WHERE user_id = %s
                       AND lease_owner = %s
                       AND state_version = %s
@@ -599,6 +609,7 @@ class PostgresSessionStore:
         profile_version: int,
         retention_seconds: int = 86400,
         in_flight_mutation: str | None = None,
+        release_lease: bool = False,
     ) -> None:
         new_version = await asyncio.to_thread(
             self._save_sync,
@@ -606,6 +617,7 @@ class PostgresSessionStore:
             profile_version,
             retention_seconds,
             in_flight_mutation,
+            release_lease,
         )
         lease.state_version = new_version
 
