@@ -394,3 +394,78 @@ class Preferences(Model):
     typical_total_minor: int | None
     observed_through: datetime | None
     provenance: Literal["delivered_orders"] = "delivered_orders"
+
+
+GroupStatus = Literal["OPEN", "LOCKED", "ORDERED", "CANCELLED", "EXPIRED"]
+
+
+class GroupCreate(Model):
+    display_label: Annotated[str, Field(min_length=1, max_length=64)] = "Host"
+    budget: Rupees | None = None
+    invite_ttl_minutes: Annotated[int, Field(ge=15, le=180)] = 60
+
+
+class GroupJoin(Model):
+    invite_token: Annotated[str, Field(min_length=16, max_length=128, repr=False)]
+    display_label: Annotated[str, Field(min_length=1, max_length=64)] = "Guest"
+
+
+class GroupItemAdd(Model):
+    dish_id: CatalogId
+    quantity: Annotated[int, Field(strict=True, ge=1, le=20)] = 1
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class GroupItemUpdate(Model):
+    quantity: Annotated[int, Field(strict=True, ge=1, le=20)]
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+
+
+class GroupCheckoutRequest(Model):
+    expected_version: Annotated[int, Field(strict=True, ge=1)]
+    replace_existing_cart: bool = False
+
+
+class GroupMemberView(Model):
+    user_id: UUID
+    display_label: str
+    is_host: bool
+    subtotal_minor: int
+
+
+class GroupItemView(Model):
+    item_id: UUID
+    dish_id: CatalogId
+    dish_name: str
+    user_id: UUID
+    added_by_label: str
+    quantity: int
+    unit_price_minor: int
+    line_total_minor: int
+    available: bool
+
+
+class GroupView(Model):
+    group_id: UUID
+    host_user_id: UUID
+    is_host: bool
+    status: GroupStatus
+    version: int
+    restaurant: RestaurantView | None
+    budget_minor: int | None
+    total_minor: int
+    invite_expires_at: datetime
+    invite_revoked: bool
+    members: list[GroupMemberView]
+    items: list[GroupItemView]
+    order: OrderView | None = None
+
+
+class GroupCreateResponse(Model):
+    group: GroupView
+    invite_token: Annotated[str, Field(repr=False)]
+
+
+class GroupCheckoutResponse(Model):
+    group: GroupView
+    preview: Preview
