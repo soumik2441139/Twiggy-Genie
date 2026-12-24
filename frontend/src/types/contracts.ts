@@ -213,6 +213,24 @@ export interface GenieContextResponse {
   cart: CartView | null;
   preferences: Preferences | null;
   contextual_options: ContextualOptions | null;
+  voice_available?: boolean;
+  session_durable?: boolean;
+}
+
+export interface LiveInteractionCredentials {
+  voice_session_id: string;
+  interaction_id: string;
+  auth_token: string;
+  model_id: string;
+  api_version: "v1beta";
+}
+
+export interface VoiceTurnRequest {
+  voice_session_id: string;
+  utterance_id: string;
+  utterance: string;
+  is_final: boolean;
+  is_background_speech: boolean;
 }
 
 export interface ChatTurnRequest {

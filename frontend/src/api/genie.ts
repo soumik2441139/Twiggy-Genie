@@ -1,6 +1,9 @@
 import type {
+  AgentReply,
   ChatTurnRequest,
   GenieContextResponse,
+  LiveInteractionCredentials,
+  VoiceTurnRequest,
 } from "../types/contracts";
 import { GENIE_API_URL, requestJson } from "./client";
 import { consumeSseStream, type SseFrame } from "./sse";
@@ -10,6 +13,21 @@ export const genieApi = {
     return requestJson<GenieContextResponse>(`${GENIE_API_URL}/api/genie/context`, {
       token,
       signal,
+    });
+  },
+
+  createVoiceSession(token: string): Promise<LiveInteractionCredentials> {
+    return requestJson<LiveInteractionCredentials>(
+      `${GENIE_API_URL}/api/genie/voice/session`,
+      { method: "POST", token }
+    );
+  },
+
+  sendVoiceTurn(token: string, body: VoiceTurnRequest): Promise<AgentReply> {
+    return requestJson<AgentReply>(`${GENIE_API_URL}/api/genie/voice/turn`, {
+      method: "POST",
+      token,
+      body,
     });
   },
 

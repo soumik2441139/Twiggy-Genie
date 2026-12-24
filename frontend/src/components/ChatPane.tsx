@@ -13,6 +13,7 @@ import { formatInr } from "../types/contracts";
 import { CheckoutCard } from "./CheckoutCard";
 import { OrderTrackerCard } from "./OrderTrackerCard";
 import { ToolActivity } from "./ToolActivity";
+import { VoiceDock } from "./VoiceDock";
 
 const STARTER_PROMPTS = [
   "Find something spicy under ₹300 that arrives in 30 minutes",
@@ -253,6 +254,8 @@ export function ChatPane() {
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {isStreaming ? "Genie is responding" : ""}
       </div>
+
+      <VoiceDock />
 
       <form
         onSubmit={handleSubmit}

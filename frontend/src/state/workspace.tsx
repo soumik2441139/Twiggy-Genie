@@ -75,12 +75,19 @@ interface WorkspaceContextValue {
   pendingConfirmation: PendingConfirmation | null;
   isBootstrapping: boolean;
   isStreaming: boolean;
+  voiceAvailable: boolean;
+  sessionDurable: boolean;
   connectionBanner: string | null;
   cancellingOrderId: string | null;
   sendMessage: (
     text: string,
     options?: { approvedConfirmationId?: string | null }
   ) => Promise<void>;
+  submitVoiceUtterance: (
+    voiceSessionId: string,
+    utterance: string,
+    utteranceId: string
+  ) => Promise<AgentReply>;
   stopStreaming: () => void;
   cancelOrder: (orderId: string) => Promise<void>;
   refreshAuthoritativeState: () => Promise<void>;
@@ -107,6 +114,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     useState<PendingConfirmation | null>(null);
   const [isBootstrapping, setIsBootstrapping] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [sessionDurable, setSessionDurable] = useState(false);
   const [connectionBanner, setConnectionBanner] = useState<string | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
 
@@ -153,6 +162,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         syncCart(ctxResult.value.cart);
         setPreferences(ctxResult.value.preferences);
         setContextualOptions(ctxResult.value.contextual_options);
+        setVoiceAvailable(Boolean(ctxResult.value.voice_available));
+        setSessionDurable(Boolean(ctxResult.value.session_durable));
         setConnectionBanner(null);
       } else {
         // Fallback to direct commerce cart + preferences if Genie gateway is offline
@@ -643,6 +654,60 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const submitVoiceUtterance = useCallback(
+    async (
+      voiceSessionId: string,
+      utterance: string,
+      utteranceId: string
+    ): Promise<AgentReply> => {
+      const token = getAccessToken() ?? (await refreshSession());
+      if (!token) {
+        throw new ApiError(401, "UNAUTHORIZED", "Please sign in to continue.");
+      }
+      const reply = await genieApi.sendVoiceTurn(token, {
+        voice_session_id: voiceSessionId,
+        utterance_id: utteranceId,
+        utterance,
+        is_final: true,
+        is_background_speech: false,
+      });
+      if (reply.ignored) {
+        return reply;
+      }
+      if (reply.cart !== undefined) {
+        syncCart(reply.cart);
+      }
+      const nowIso = new Date().toISOString();
+      const conf: PendingConfirmation | null = reply.pending_confirmation_id
+        ? {
+            confirmationId: reply.pending_confirmation_id,
+            requiresHighValueApproval: reply.requires_high_value_approval,
+            stage:
+              reply.state === "AWAITING_HIGH_VALUE_CONFIRMATION"
+                ? "second_high_value_confirmation"
+                : "standard",
+            totalMinor: reply.cart?.total_minor ?? 0,
+            cartVersion: reply.cart?.version ?? cartVersionRef.current,
+          }
+        : null;
+      setPendingConfirmation(conf);
+      setMessages((prev) => [
+        ...prev,
+        { id: nextId("vusr"), role: "user", text: utterance, timestamp: nowIso },
+        {
+          id: nextId("vasst"),
+          role: "assistant",
+          text: reply.text,
+          timestamp: nowIso,
+          state: reply.state,
+          confirmation: conf,
+        },
+      ]);
+      return reply;
+    },
+    [getAccessToken, refreshSession, syncCart]
+  );
+
   const cancelOrder = useCallback(
     async (orderId: string) => {
       setCancellingOrderId(orderId);
@@ -672,9 +737,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       pendingConfirmation,
       isBootstrapping,
       isStreaming,
+      voiceAvailable,
+      sessionDurable,
       connectionBanner,
       cancellingOrderId,
       sendMessage,
+      submitVoiceUtterance,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,
@@ -689,9 +757,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       pendingConfirmation,
       isBootstrapping,
       isStreaming,
+      voiceAvailable,
+      sessionDurable,
       connectionBanner,
       cancellingOrderId,
       sendMessage,
+      submitVoiceUtterance,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,
