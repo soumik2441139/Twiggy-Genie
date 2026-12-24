@@ -7,6 +7,7 @@ import asyncio
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -814,3 +815,385 @@ def test_group_checkout_request_defaults_safe_cart_preservation() -> None:
     req = GroupCheckoutRequest(expected_version=2)
     assert req.replace_existing_cart is False
     assert req.expected_version == 2
+
+
+def _load_or_stub_genai_types() -> Any:
+    """Use real google.genai.types when installed (genie/.venv), else a typed stub (backend/.venv)."""
+    try:
+        from google.genai import types as genai_types  # type: ignore[import-untyped,import-not-found]
+
+        return genai_types
+    except ImportError:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            Content=lambda **kw: SimpleNamespace(**kw),
+            Part=lambda **kw: SimpleNamespace(**kw),
+            FunctionCall=lambda **kw: SimpleNamespace(**kw),
+            FunctionResponse=lambda **kw: SimpleNamespace(**kw),
+            FunctionDeclaration=lambda **kw: SimpleNamespace(**kw),
+            Tool=lambda **kw: SimpleNamespace(**kw),
+            AutomaticFunctionCallingConfig=lambda **kw: SimpleNamespace(**kw),
+            ThinkingConfig=lambda **kw: SimpleNamespace(**kw),
+            GenerateContentConfig=lambda **kw: SimpleNamespace(**kw),
+        )
+
+
+def test_gemini_adapter_streams_tools_thought_signatures_and_hides_reasoning() -> None:
+    """GeminiDeveloperAdapter must stream text, skip part.thought, preserve thought_signature, and disable SDK auto-AFC."""
+    import base64
+    from types import SimpleNamespace
+
+    from genie.config import GEMINI_SECONDARY_MODEL
+    from genie.providers import GeminiDeveloperAdapter
+    from genie.schemas import GenerationConfig, Message, ToolSpec
+
+    captured: dict[str, Any] = {}
+    sig_bytes = b"\x01\x02neon-thought-sig\xff"
+
+    class _FakeModels:
+        def generate_content_stream(self, *, model: str, contents: Any, config: Any):
+            captured["model"] = model
+            captured["contents"] = contents
+            captured["config"] = config
+            yield SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        finish_reason=None,
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    text="SECRET_PRIVATE_REASONING", thought=True
+                                ),
+                                SimpleNamespace(text="Finding ", thought=False),
+                            ]
+                        ),
+                    )
+                ],
+                usage_metadata=None,
+            )
+            yield SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        finish_reason="STOP",
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(text="biryani.", thought=False),
+                                SimpleNamespace(
+                                    thought=False,
+                                    function_call=SimpleNamespace(
+                                        id="gcall_1",
+                                        name="search_restaurants",
+                                        args={"city": "Bengaluru", "query": "biryani"},
+                                    ),
+                                    thought_signature=sig_bytes,
+                                ),
+                                SimpleNamespace(
+                                    thought=False,
+                                    function_call=SimpleNamespace(
+                                        id="gcall_2",
+                                        name="view_cart",
+                                        args={},
+                                    ),
+                                    thought_signature=sig_bytes,
+                                ),
+                            ]
+                        ),
+                    )
+                ],
+                usage_metadata=SimpleNamespace(
+                    prompt_token_count=1200,
+                    cached_content_token_count=200,
+                    candidates_token_count=150,
+                    thoughts_token_count=300,
+                ),
+            )
+
+    fake_client = SimpleNamespace(models=_FakeModels())
+    adapter = GeminiDeveloperAdapter(
+        model_id=GEMINI_SECONDARY_MODEL,
+        api_key="test-key-never-logged",
+        thinking_level="medium",
+        client=fake_client,
+        types_mod=_load_or_stub_genai_types(),
+    )
+
+    async def _run():
+        deltas: list[str] = []
+        final = None
+        async for chunk in adapter.generate_stream(
+            system_prompt="You are Twiggy Genie.",
+            messages=[Message(role="user", text="Find biryani in Bengaluru")],
+            tools=[
+                ToolSpec(
+                    name="search_restaurants",
+                    description="Search restaurants",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"city": {"type": "string"}},
+                    },
+                )
+            ],
+            config=GenerationConfig(max_output_tokens=512, temperature=0.2),
+        ):
+            if chunk.kind == "text_delta" and chunk.text_delta:
+                deltas.append(chunk.text_delta)
+            elif chunk.kind == "complete":
+                final = chunk.response
+        return deltas, final
+
+    deltas, final = asyncio.run(_run())
+    assert "".join(deltas) == "Finding biryani."
+    assert "SECRET_PRIVATE_REASONING" not in "".join(deltas)
+    assert final is not None
+    assert final.text == "Finding biryani."
+    assert len(final.tool_calls) == 2
+    assert final.tool_calls[0].name == "search_restaurants"
+    assert final.tool_calls[0].thought_signature == base64.b64encode(sig_bytes).decode(
+        "ascii"
+    )
+    assert final.usage.input_tokens == 1000
+    assert final.usage.cache_read_tokens == 200
+    assert final.usage.output_tokens == 150
+    assert final.usage.thinking_tokens == 300
+    assert captured["model"] == "gemini-4-neon"
+    assert captured["config"].automatic_function_calling.disable is True
+    assert captured["config"].thinking_config.include_thoughts is False
+
+
+def test_cross_provider_thought_signature_persistence_and_checkpoint_handoff() -> None:
+    """Gemini thought_signatures persist in session JSONB; Bedrock tool history uses canonical checkpoint without fabricating signatures."""
+    import base64
+
+    from genie.orchestrator import SessionMemory
+    from genie.providers import GeminiDeveloperAdapter
+    from genie.schemas import Message, ToolCall, ToolResult
+    from genie.session_store import (
+        deserialize_session_memory,
+        serialize_session_memory,
+    )
+
+    genai_types = _load_or_stub_genai_types()
+
+    sig_b64 = base64.b64encode(b"opaque-gemini-sig").decode("ascii")
+    mem = SessionMemory(user_id="user_sig", profile_version=1)
+    # Turn 1: Bedrock-originated tool call (no thought_signature) + result
+    mem.append(Message(role="user", text="Add paneer tikka"))
+    mem.append(
+        Message(
+            role="assistant",
+            tool_calls=[
+                ToolCall(call_id="b1", name="add_to_cart", arguments={"dish_id": "d1"})
+            ],
+        )
+    )
+    mem.append(
+        Message(
+            role="tool",
+            tool_results=[
+                ToolResult(call_id="b1", name="add_to_cart", payload={"version": 2})
+            ],
+        )
+    )
+    # Turn 2: Gemini-originated tool call (with thought_signature) + result
+    mem.append(
+        Message(
+            role="assistant",
+            tool_calls=[
+                ToolCall(
+                    call_id="g1",
+                    name="view_cart",
+                    arguments={},
+                    thought_signature=sig_b64,
+                )
+            ],
+        )
+    )
+    mem.append(
+        Message(
+            role="tool",
+            tool_results=[
+                ToolResult(
+                    call_id="g1", name="view_cart", payload={"total_minor": 35000}
+                )
+            ],
+        )
+    )
+
+    dumped = serialize_session_memory(mem)
+    restored, _, _, corrupt = deserialize_session_memory(
+        dumped, user_id="user_sig", profile_version=1
+    )
+    assert corrupt is False
+    assert restored.messages[3].tool_calls[0].thought_signature == sig_b64
+
+    adapter = GeminiDeveloperAdapter(api_key="test-key")
+    contents = adapter._build_gemini_contents(restored.messages, genai_types)
+    # Bedrock pair became canonical checkpoint text (no fabricated thought_signature)
+    assert "do not replay" in (contents[1].parts[0].text or "")
+    assert "Authoritative results" in (contents[2].parts[0].text or "")
+    # Gemini pair preserved native function_call + exact decoded thought_signature + function_response
+    assert contents[3].parts[0].function_call.name == "view_cart"
+    assert contents[3].parts[0].thought_signature == b"opaque-gemini-sig"
+    assert contents[4].parts[0].function_response.name == "view_cart"
+
+
+def test_gemini_error_classification_and_no_secret_leak() -> None:
+    """Gemini errors map cleanly to typed ProviderError kinds without exposing keys."""
+    from genie.providers import _classify_gemini_exception
+    from genie.schemas import ErrorKind, ProviderKind
+
+    class _FakeAPIError(Exception):
+        def __init__(self, code: int, msg: str) -> None:
+            super().__init__(msg)
+            self.code = code
+
+    e401 = _classify_gemini_exception(
+        _FakeAPIError(401, "UNAUTHENTICATED invalid key AIzaFakeSecret"),
+        provider=ProviderKind.GEMINI,
+        model_id="gemini-4-neon",
+    )
+    assert e401.kind == ErrorKind.AUTH_ERROR
+    assert e401.allow_fallback is False
+    assert "AIzaFakeSecret" not in str(e401)
+
+    e429 = _classify_gemini_exception(
+        _FakeAPIError(429, "RESOURCE_EXHAUSTED quota exceeded"),
+        provider=ProviderKind.GEMINI,
+        model_id="gemini-4-neon",
+    )
+    assert e429.kind == ErrorKind.RATE_LIMIT
+    assert e429.retryable is True
+
+    eto = _classify_gemini_exception(
+        TimeoutError("stream timeout"),
+        provider=ProviderKind.GEMINI,
+        model_id="gemini-4-neon",
+    )
+    assert eto.kind == ErrorKind.TIMEOUT
+
+
+def test_build_text_adapters_disabled_secondary_never_routes_to_haiku() -> None:
+    """When GEMINI_SECONDARY_ENABLED=False, Nova runs alone and never falls back to Haiku."""
+    from genie.config import GenieSettings
+    from genie.providers import (
+        BedrockConverseAdapter,
+        GeminiDeveloperAdapter,
+        build_text_adapters,
+    )
+    from genie.schemas import ModelRole
+    from pydantic import SecretStr
+
+    disabled = GenieSettings(
+        genie_secondary_provider="gemini",
+        gemini_secondary_enabled=False,
+        gemini_api_key=SecretStr("AIza-test-only"),
+    )
+    adapters_off = build_text_adapters(disabled)
+    assert isinstance(adapters_off[ModelRole.PRIMARY], BedrockConverseAdapter)
+    assert ModelRole.SECONDARY not in adapters_off
+
+    enabled = GenieSettings(
+        genie_secondary_provider="gemini",
+        gemini_secondary_enabled=True,
+        gemini_api_key=SecretStr("AIza-test-only"),
+    )
+    adapters_on = build_text_adapters(enabled)
+    assert isinstance(adapters_on[ModelRole.SECONDARY], GeminiDeveloperAdapter)
+    assert adapters_on[ModelRole.SECONDARY].model_id == "gemini-4-neon"
+    assert adapters_on[ModelRole.SECONDARY].thinking_level == "medium"
+
+    rollback = GenieSettings(genie_secondary_provider="bedrock")
+    adapters_rb = build_text_adapters(rollback)
+    assert isinstance(adapters_rb[ModelRole.SECONDARY], BedrockConverseAdapter)
+
+
+def test_nova_to_gemini_fallback_and_eval_cost_calculation() -> None:
+    """Recoverable pre-stream primary error falls back to Gemini Neon; cost includes thinking tokens."""
+    from evals.genie_eval import compute_eval_cost_usd
+    from genie.config import BEDROCK_PRIMARY_MODEL, GEMINI_SECONDARY_MODEL
+    from genie.orchestrator import GenieOrchestrator, SessionMemory
+    from genie.providers import MockAdapter
+    from genie.schemas import (
+        ErrorKind,
+        ModelRole,
+        ProviderError,
+        ProviderKind,
+        ProviderResponse,
+        TokenUsage,
+    )
+
+    primary = MockAdapter(
+        provider=ProviderKind.BEDROCK,
+        model_id=BEDROCK_PRIMARY_MODEL,
+        responses=[
+            ProviderError(
+                ErrorKind.RATE_LIMIT,
+                "Nova throttled",
+                provider=ProviderKind.BEDROCK,
+                model_id=BEDROCK_PRIMARY_MODEL,
+                retryable=True,
+                allow_fallback=True,
+            )
+        ],
+    )
+    secondary = MockAdapter(
+        provider=ProviderKind.GEMINI,
+        model_id=GEMINI_SECONDARY_MODEL,
+        responses=[
+            ProviderResponse(
+                provider=ProviderKind.GEMINI,
+                model_id=GEMINI_SECONDARY_MODEL,
+                text="Handled safely by Gemini Neon.",
+                usage=TokenUsage(
+                    input_tokens=500,
+                    output_tokens=100,
+                    thinking_tokens=200,
+                    cache_read_tokens=100,
+                ),
+            )
+        ],
+    )
+
+    class _StubTools:
+        async def discover_tools(self) -> list[ToolSpec]:
+            return [
+                ToolSpec(
+                    name="search_restaurants",
+                    description="Search restaurants",
+                    input_schema={"type": "object", "properties": {}},
+                )
+            ]
+
+        async def call_tool(
+            self, name: str, arguments: dict[str, Any]
+        ) -> tuple[ToolResult, ToolTrace]:
+            return (
+                ToolResult(call_id="stub", name=name, payload={}),
+                ToolTrace(name=name, arguments=arguments, latency_ms=1.0),
+            )
+
+    orch = GenieOrchestrator(
+        adapters={ModelRole.PRIMARY: primary, ModelRole.SECONDARY: secondary},
+        tools=_StubTools(),
+    )
+    mem = SessionMemory(user_id="user_fb", profile_version=1)
+    reply = asyncio.run(orch.handle_turn("Show vegetarian biryani", mem))
+    assert reply.text == "Handled safely by Gemini Neon."
+    assert len(reply.trace.model_calls) == 2
+    assert reply.trace.model_calls[0].provider == ProviderKind.BEDROCK
+    assert reply.trace.model_calls[0].error_kind == ErrorKind.RATE_LIMIT
+    assert reply.trace.model_calls[1].provider == ProviderKind.GEMINI
+    assert reply.trace.model_calls[1].fallback_used is True
+    assert reply.trace.model_calls[1].fallback_reason == "primary_rate_limit"
+    assert reply.trace.model_calls[1].ttft_ms is not None
+
+    # Verified Gemini 4 Neon pricing: $3.00/1M in, $0.15/1M cache_read, $15.00/1M out+thinking
+    cost = compute_eval_cost_usd(
+        GEMINI_SECONDARY_MODEL,
+        input_tokens=1_000_000,
+        output_tokens=500_000,
+        thinking_tokens=500_000,
+        cache_read_tokens=1_000_000,
+    )
+    assert cost == 18.15
