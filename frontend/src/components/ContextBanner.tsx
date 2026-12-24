@@ -8,7 +8,10 @@ export function ContextBanner() {
 
   const ctx = contextualOptions?.context;
   const weather = ctx?.weather ?? null;
-  const eligible = contextualOptions?.eligible_options ?? [];
+  const eligible =
+    contextualOptions?.eligible_dishes ??
+    contextualOptions?.eligible_options ??
+    [];
   const hasHistory = Boolean(preferences && preferences.sample_orders > 0);
 
   if (!ctx && !hasHistory) return null;
@@ -18,7 +21,9 @@ export function ContextBanner() {
         hour: "numeric",
         minute: "2-digit",
       })
-    : null;
+    : ctx?.meal_period
+      ? ctx.meal_period.replace(/_/g, " ")
+      : null;
 
   return (
     <div className="border-b border-[#DFC0B7]/65 bg-[#F7F3ED] px-3.5 py-2 sm:px-6">
@@ -34,7 +39,7 @@ export function ContextBanner() {
           )}
 
           {ctx &&
-            (ctx.weather_available && weather ? (
+            (weather ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7]/80 bg-white px-3 py-0.5">
                 <Cloud className="h-3 w-3 text-[#58423B]" aria-hidden="true" />
                 <span>

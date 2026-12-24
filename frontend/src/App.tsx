@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Component, useState, type ErrorInfo, type ReactNode } from "react";
 import { Loader2, X } from "lucide-react";
 import { AuthView } from "./components/AuthView";
 import { CartPanel } from "./components/CartPanel";
@@ -107,10 +107,50 @@ function AppShell() {
   return <AuthenticatedWorkspace />;
 }
 
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { error: Error | null }
+> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Error is displayed via fallback UI.
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#FDF9F3] px-6 text-center text-[#1C1C18]">
+          <p className="font-editorial text-lg font-semibold">
+            Something went wrong loading Twiggy Genie
+          </p>
+          <p className="max-w-md text-xs text-[#58423B]">
+            {this.state.error.message || "Unexpected rendering error."}
+          </p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-full bg-[#972B07] px-5 py-2 text-xs font-semibold text-white hover:bg-[#7A2205]"
+          >
+            Reload page
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
   return (
-    <AuthProvider>
-      <AppShell />
-    </AuthProvider>
+    <AppErrorBoundary>
+      <AuthProvider>
+        <AppShell />
+      </AuthProvider>
+    </AppErrorBoundary>
   );
 }

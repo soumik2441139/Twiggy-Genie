@@ -177,35 +177,39 @@ export interface Preferences {
 }
 
 export interface WeatherContext {
-  city: string;
   temperature_c: number;
-  apparent_temperature_c: number;
   precipitation_mm: number;
-  weather_code: number;
+  humidity_pct?: number | null;
   condition: string;
-  observed_at: string;
+  source?: string;
+}
+
+export interface EligibleDishOption {
+  restaurant_id: string;
+  restaurant_name: string;
+  cuisine: string;
+  dish_id: string;
+  dish_name: string;
+  price_minor: number;
+  eta_minutes: number | null;
+  diet: string | null;
+  jain?: boolean | null;
+  spice_level?: number | null;
+  rating?: number | null;
 }
 
 export interface ContextualOptions {
   context: {
     city: string;
-    local_time_iso: string;
+    timezone?: string;
+    local_time_iso?: string;
     local_hour: number;
+    meal_period?: string;
     weather: WeatherContext | null;
-    weather_available: boolean;
+    weather_available?: boolean;
   };
-  eligible_options: Array<{
-    restaurant_id: string;
-    restaurant_name: string;
-    cuisine: string;
-    dish_id: string;
-    dish_name: string;
-    price_minor: number;
-    eta_minutes: number | null;
-    diet: string | null;
-    spice: string | null;
-    rating: number | null;
-  }>;
+  eligible_dishes?: EligibleDishOption[];
+  eligible_options?: EligibleDishOption[];
 }
 
 export interface GenieContextResponse {

@@ -68,7 +68,11 @@ export function ChatPane() {
     }
   }
 
-  const eligiblePicks = contextualOptions?.eligible_options.slice(0, 3) ?? [];
+  const eligiblePicks = (
+    contextualOptions?.eligible_dishes ??
+    contextualOptions?.eligible_options ??
+    []
+  ).slice(0, 3);
   const ctx = contextualOptions?.context;
   const greetingPrefix = timeOfDayGreeting(ctx?.local_hour);
 
@@ -99,7 +103,7 @@ export function ChatPane() {
             <div className="space-y-3 text-center">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1EDE7] px-3.5 py-1 text-xs font-medium text-[#58423B]">
                 <Sparkles className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
-                {ctx?.weather_available && ctx.weather
+                {ctx?.weather
                   ? `${ctx.weather.condition} in ${ctx.city} · ${Math.round(ctx.weather.temperature_c)}°C`
                   : `Personal Food Concierge · ${profile?.city ?? "India"}`}
               </span>
