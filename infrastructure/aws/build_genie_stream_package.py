@@ -66,17 +66,15 @@ def build() -> Path:
     )
     subprocess.run(
         [
-            sys.executable,
-            "-m",
+            "uv",
             "pip",
             "install",
-            "--platform",
-            "manylinux2014_aarch64",
-            "--implementation",
-            "cp",
+            "--python-platform",
+            "aarch64-unknown-linux-gnu",
             "--python-version",
             "3.12",
-            "--only-binary=:all:",
+            "--only-binary",
+            ":all:",
             "--target",
             str(BUILD_DIR),
             "-r",
