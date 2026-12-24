@@ -90,19 +90,46 @@ uv run --locked pytest
 | **M1** Auth, profiles, `/api/eval/token` | Live (`main`); updated locally | Optional eval budget implemented locally; awaiting redeploy |
 | **M2** Commerce API, filters, ETA, simulator | Live (`main`) | Official 120 restaurants / 3,000 dishes seeded on Neon |
 | **M3** Remote Streamable HTTP MCP (8 tools) | Live (`main`); updated locally | `place_order` `acknowledge_high_value` implemented locally; awaiting redeploy |
-| **M4** Genie agent & web app | Partial (local agent + SSE API) | Orchestrator, Bedrock streaming & SSE API complete locally; browser UI awaits frontend stack approval |
+| **M4** Genie agent & web app | Implemented locally (awaiting deployment) | React + Vite + TS frontend (`frontend/`), Bedrock streaming & SSE API (`genie/api.py`) complete locally; production streaming host & deployment await owner approval |
 | **M5** Deterministic code guardrails | Live (`main`); enhanced locally | Server-side policy + Genie two-stage >₹2,000 confirmation gate |
 | **M6** 25+ intent end-to-end evals | Runner ready locally | Execution scheduled Dec 27, 2026 |
-| **G1** Streaming replies & visible tool trace | Implemented locally | Real Bedrock `converse_stream` + SSE tool events in `genie/api.py` |
-| **G2** Past-order preference memory | Implemented locally | Backed by `GET /api/profile/preferences` (delivered orders) |
-| **G3** Live order tracking stream | Implemented locally | SSE tailing `GET /api/orders/{order_id}/events` (`outbox_events`) |
+| **G1** Streaming replies & visible tool trace | Implemented locally | Real Bedrock `converse_stream`, `fetch` `ReadableStream` SSE parser & expandable MCP tool trace |
+| **G2** Past-order preference memory | Implemented locally | Backed by `GET /api/profile/preferences` (delivered orders) and Orders drawer shortcuts |
+| **G3** Live order tracking stream | Implemented locally | Authenticated SSE tailing `GET /api/genie/orders/{order_id}/stream` with `Last-Event-ID` resume & `GET /api/orders` active-order recovery |
 | **Bonus: Hinglish** | Implemented locally | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 + deterministic checkout guard |
-| **Bonus: Voice** | Partial (backend ready locally) | Gemini Live `v1beta` (`gemini-live-1`) token minting & HITL transcript gateway ready; browser mic/playback awaits UI |
-| **Bonus: Contextual recs** | Implemented locally | Open-Meteo + local meal period grounded strictly via MCP `search_restaurants` |
+| **Bonus: Voice** | Partial (backend ready locally) | Gemini Live `v1beta` (`gemini-live-1`) token minting & HITL transcript gateway ready; browser mic/playback awaits separate approval |
+| **Bonus: Contextual recs** | Implemented locally | Open-Meteo + local time grounded strictly via MCP `search_restaurants` |
 | **Bonus: Group ordering** | Partial (domain ready locally) | MCP-verified pricing & host-only checkout ready; PostgreSQL migration `0004` awaits owner approval |
+
+## Local Frontend Setup (`frontend/`)
+
+Stack: **React 19 + Vite + TypeScript + Tailwind CSS + Lucide React** (native `fetch`, `ReadableStream`, `AbortController`; zero client-side AI SDKs or global state libraries).
+
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev          # http://localhost:5173
+```
+
+Environment variables (`frontend/.env.example`, public URLs only — never place secrets in `VITE_*`):
+- `VITE_COMMERCE_API_URL` (default `http://127.0.0.1:8000`)
+- `VITE_GENIE_API_URL` (default `http://127.0.0.1:8010`)
+
+Static & offline checks:
+```bash
+cd frontend
+npm run typecheck    # tsc --noEmit
+npm run test:unit    # Node native SSE parser unit tests
+npm run build        # tsc -b && vite build
+```
+
+**Known Local vs. Production Limitations (Awaiting Approval):**
+- **Process-local Genie memory**: `genie/api.py` stores `SessionMemory` and per-user `asyncio.Lock` in process RAM (not persisted across restarts or replicas). Cart and active orders recover from PostgreSQL via `GET /api/cart` and `GET /api/orders`.
+- **Production streaming blocker**: The live AWS Lambda Function URL (`main` `8e41ffe`) uses `BUFFERED` invocation and cannot stream SSE incrementally. Hosting the frontend SPA and a streaming-capable Genie gateway remains gated on owner approval.
 
 ## AI Usage Log
 
 - **Codex**: Assisted with initial FastAPI commerce backend, Alembic migrations `0001–0003`, official MCP SDK integration, deterministic policy engine, synthetic pytest suite, and contract exporter.
-- **Antigravity**: Assisted with AWS Lambda Function URL + Neon deployment (`main`), M4.1 performance optimization, backend/MCP audit, high-value MCP checkout & optional eval budget fixes, OTel/ALB/Lambda-packaging cleanup, Genie orchestration (`genie/`), and the M6 evaluation runner (`evals/genie_eval.py`).
+- **Antigravity**: Assisted with AWS Lambda Function URL + Neon deployment (`main`), M4.1 performance optimization, backend/MCP audit, high-value MCP checkout & optional eval budget fixes, OTel/ALB/Lambda-packaging cleanup, Genie orchestration (`genie/`), M6 evaluation runner (`evals/genie_eval.py`), restricted CORS & `GET /api/orders`, and the React + Vite + TypeScript frontend (`frontend/`).
 - All architecture decisions, model approvals, security boundaries, and deployment/spending gates are controlled by the repository owner.
