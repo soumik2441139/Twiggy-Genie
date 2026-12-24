@@ -15,7 +15,7 @@ Twiggy Genie is deployed on **Cloudflare Pages** (React 19 + Vite SPA), **AWS La
 - **Genie Streaming Gateway URL**: `https://a77ogzgp2ckusosb4jpuzbdg7m0qxsrk.lambda-url.us-east-1.on.aws`
 - **Health & Readiness**: `GET /health/live` and `GET /health/ready` on both gateways
 
-> Deployment status: Startup health, readiness, Neon `0005` schema, CORS, 8-tool MCP discovery, durable sessions (`session_durable: true`), and Gemini Live voice (`VOICE_ENABLED=true`, `gemini-live-1`) are configured on production. Gemini 4 Neon (`gemini-4-neon`, thinking level `medium`) is wired as the secondary provider and remains gated (`GEMINI_SECONDARY_ENABLED=false`) until paid-tier billing eligibility is confirmed (cannot be verified without executing paid inference). End-to-end live inference, live voice, and M6 evaluation are scheduled for December 27, 2026.
+> Deployment status: Public frontend (`https://twiggy-genie-4di.pages.dev`, Cloudflare Pages deployment `01aee548`), Commerce & 8-tool MCP (`twiggy-genie-api`), Neon `0005` schema, Genie Streaming Gateway (`twiggy-genie-stream`, `session_durable: true`), Gemini 4 Neon secondary (`GEMINI_SECONDARY_ENABLED=true`, paid-tier smoke-verified), and Gemini Live voice (`VOICE_ENABLED=true`, `gemini-live-1`) are all live and startup-verified. Comprehensive end-to-end testing, live voice verification, and the 40-intent M6 evaluation remain scheduled for December 27, 2026.
 
 ## Evaluation Token & MCP Access
 
@@ -98,7 +98,7 @@ uv run --locked pytest
 | **G1** Streaming replies & visible tool trace | Deployed (`main`) | `RESPONSE_STREAM` + LWA `:30` + `fetch` `ReadableStream` SSE; live inference verification Dec 27 |
 | **G2** Past-order preference memory | Deployed (`main`) | Backed by `GET /api/profile/preferences` |
 | **G3** Live order tracking stream | Deployed (`main`) | Authenticated SSE (`Last-Event-ID`) + `GET /api/orders` active-order recovery |
-| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite (primary) / Gemini 4 Neon (secondary, gated until live verification) |
+| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite (primary) / Gemini 4 Neon (secondary, active) |
 | **Bonus: Voice** | Deployed (`main`) | Push-to-talk WebRTC (`@google/genai` `3.12.0`, `gemini-live-1`, `VOICE_ENABLED=true`) with UI-only checkout confirmation; live audio test Dec 27 |
 | **Bonus: Contextual recs** | Deployed (`main`) | Open-Meteo + local time grounded via MCP `search_restaurants` |
 | **Bonus: Group ordering** | Deployed (`main`) | Neon `0005` (`group_orders`, `group_order_members`, `group_order_items`), atomic host checkout, and `GroupOrderDrawer` UI |
