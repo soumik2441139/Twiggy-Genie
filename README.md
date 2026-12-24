@@ -5,15 +5,17 @@ Twiggy Genie is a six-city food commerce backend, an authenticated Streamable HT
 - **Commerce & MCP Backend (`backend/`)**: Python 3.12, FastAPI, Pydantic v2, official Python MCP SDK (`mcp==1.30.0`), SQLAlchemy 2.x, Alembic, and PostgreSQL (Neon). REST and MCP share the same deterministic policy, cart, and transactional checkout services.
 - **Genie Agent (`genie/`)**: MCP-only orchestration over Amazon Bedrock (**Amazon Nova 2 Lite** `us.amazon.nova-2-lite-v1:0` primary + **Claude Haiku 4.5** `global.anthropic.claude-haiku-4-5-20251001-v1:0` secondary fallback) for English, Hindi, and Hinglish ordering, **Gemini Live API** (`gemini-live-1`, `v1beta`) for voice, Open-Meteo + local-time contextual suggestions, and local FastAPI SSE streaming (`genie/api.py`).
 
-## Live Commerce & MCP Deployment
+## Live Production Deployment
 
-The commerce API and MCP server (`main` commit `8e41ffe`) are deployed on **AWS Lambda Function URL (`arm64`, Python 3.12, `InvokeMode: BUFFERED`)** backed by **Neon PostgreSQL 16** (`us-east-1`, Alembic `0003`, seeded with the official v1 catalogue of 120 restaurants and 3,000 dishes, `SIMULATOR_ON_DEMAND=true`):
+Twiggy Genie is deployed on **Cloudflare Pages** (React 19 + Vite SPA), **AWS Lambda `twiggy-genie-stream`** (`arm64`, Python 3.12, `InvokeMode: RESPONSE_STREAM` + AWS Lambda Web Adapter `:30`), **AWS Lambda `twiggy-genie-api`** (`arm64`, Python 3.12, `InvokeMode: BUFFERED`), and **Neon PostgreSQL 16** (`us-east-1`, Alembic `0005`, 120 restaurants and 3,000 dishes, `SIMULATOR_ON_DEMAND=true`):
 
-- **Base URL**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws`
-- **MCP Endpoint**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp`
-- **Health Checks**: `GET /health/live` and `GET /health/ready`
+- **Public Frontend URL**: `https://twiggy-genie-4di.pages.dev`
+- **Commerce & MCP Base URL**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws`
+- **Remote MCP Endpoint**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp`
+- **Genie Streaming Gateway URL**: `https://a77ogzgp2ckusosb4jpuzbdg7m0qxsrk.lambda-url.us-east-1.on.aws`
+- **Health & Readiness**: `GET /health/live` and `GET /health/ready` on both gateways
 
-> Note: New changes on `feature/genie-agent` (optional eval budget, `place_order` high-value MCP acknowledgement, OTel cleanup, Genie SSE API, and M6 eval runner) are implemented locally and awaiting deployment authorization.
+> Deployment status: Startup health, readiness, Neon `0005` schema, CORS, 8-tool MCP discovery, and durable session configuration (`session_durable: true`) are verified. Voice remains gated (`VOICE_ENABLED=false`) awaiting final Gemini voice model approval. End-to-end live inference & M6 evaluation are scheduled for December 27, 2026.
 
 ## Evaluation Token & MCP Access
 
@@ -87,19 +89,19 @@ uv run --locked pytest
 
 | Requirement | Status | Notes |
 | --- | --- | --- |
-| **M1** Auth, profiles, `/api/eval/token` | Live (`main`); updated locally | Optional eval budget implemented locally; awaiting redeploy |
-| **M2** Commerce API, filters, ETA, simulator | Live (`main`) | Official 120 restaurants / 3,000 dishes seeded on Neon |
-| **M3** Remote Streamable HTTP MCP (8 tools) | Live (`main`); updated locally | `place_order` `acknowledge_high_value` implemented locally; awaiting redeploy |
-| **M4** Genie agent & web app | Implemented locally (awaiting deployment) | React + Vite + TS frontend (`frontend/`), Bedrock streaming & SSE API (`genie/api.py`) complete locally; production streaming host & deployment await owner approval |
-| **M5** Deterministic code guardrails | Live (`main`); enhanced locally | Server-side policy + Genie two-stage >₹2,000 confirmation gate |
-| **M6** 25+ intent end-to-end evals | Runner ready locally | Execution scheduled Dec 27, 2026 |
-| **G1** Streaming replies & visible tool trace | Implemented locally | Real Bedrock `converse_stream`, `fetch` `ReadableStream` SSE parser & expandable MCP tool trace |
-| **G2** Past-order preference memory | Implemented locally | Backed by `GET /api/profile/preferences` (delivered orders) and Orders drawer shortcuts |
-| **G3** Live order tracking stream | Implemented locally | Authenticated SSE tailing `GET /api/genie/orders/{order_id}/stream` with `Last-Event-ID` resume & `GET /api/orders` active-order recovery |
-| **Bonus: Hinglish** | Implemented locally | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 + deterministic checkout guard |
-| **Bonus: Voice** | Partial (backend ready locally) | Gemini Live `v1beta` (`gemini-live-1`) token minting & HITL transcript gateway ready; browser mic/playback awaits separate approval |
-| **Bonus: Contextual recs** | Implemented locally | Open-Meteo + local time grounded strictly via MCP `search_restaurants` |
-| **Bonus: Group ordering** | Implemented locally (awaiting migration & deployment) | PostgreSQL migration `0005_group_orders.py`, transactional `Groups` service (`POST /api/groups/*`), atomic host checkout, Genie group context, and `GroupOrderDrawer` UI |
+| **M1** Auth, profiles, `/api/eval/token` | Deployed (`main`) | Startup verified; optional eval budget live |
+| **M2** Commerce API, filters, ETA, simulator | Deployed (`main`) | Startup verified; 120 restaurants / 3,000 dishes on Neon (`0005`) |
+| **M3** Remote Streamable HTTP MCP (8 tools) | Deployed (`main`) | Startup verified; 8 official tools + high-value `acknowledge_high_value` live |
+| **M4** Genie agent & web app | Deployed (`main`) | Frontend on Cloudflare Pages + `twiggy-genie-stream` (`RESPONSE_STREAM`); live inference verification Dec 27 |
+| **M5** Deterministic code guardrails | Deployed (`main`) | Server-side policy + Genie two-stage >₹2,000 confirmation + UI-only voice checkout gate |
+| **M6** 25+ intent end-to-end evals | Runner ready | Live execution scheduled Dec 27, 2026 |
+| **G1** Streaming replies & visible tool trace | Deployed (`main`) | `RESPONSE_STREAM` + LWA `:30` + `fetch` `ReadableStream` SSE; live inference verification Dec 27 |
+| **G2** Past-order preference memory | Deployed (`main`) | Backed by `GET /api/profile/preferences` |
+| **G3** Live order tracking stream | Deployed (`main`) | Authenticated SSE (`Last-Event-ID`) + `GET /api/orders` active-order recovery |
+| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 |
+| **Bonus: Voice** | Deployed (disabled) | Push-to-talk WebRTC (`@google/genai`) deployed; gated (`VOICE_ENABLED=false`) awaiting final Gemini model approval |
+| **Bonus: Contextual recs** | Deployed (`main`) | Open-Meteo + local time grounded via MCP `search_restaurants` |
+| **Bonus: Group ordering** | Deployed (`main`) | Neon `0005` (`group_orders`, `group_order_members`, `group_order_items`), atomic host checkout, and `GroupOrderDrawer` UI |
 
 ## Local Frontend Setup (`frontend/`)
 
