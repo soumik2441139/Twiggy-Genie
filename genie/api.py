@@ -56,6 +56,7 @@ TERMINAL_ORDER_STATES = frozenset({"DELIVERED", "CANCELLED"})
 class ChatTurnRequest(Schema):
     message: str = Field(min_length=1, max_length=1000)
     approved_confirmation_id: str | None = None
+    group_id: str | None = None
 
 
 class VoiceTurnRequest(Schema):
@@ -415,6 +416,26 @@ def create_genie_app(
                 f"frequent_dishes={prefs.get('frequent_dishes')}, "
                 f"frequent_restaurants={prefs.get('frequent_restaurants')}."
             )
+        if body.group_id:
+            try:
+                async with httpx.AsyncClient(
+                    timeout=5.0, transport=runtime.transport
+                ) as http:
+                    gresp = await http.get(
+                        f"{runtime.settings.commerce_base_url.rstrip('/')}/api/groups/{body.group_id}",
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                if gresp.status_code == 200:
+                    g = gresp.json()
+                    extra_parts.append(
+                        f"Active group order context: group_id={g.get('group_id')}, "
+                        f"status={g.get('status')}, is_host={g.get('is_host')}, "
+                        f"restaurant={(g.get('restaurant') or {}).get('name')}, "
+                        f"members={len(g.get('members') or [])}, "
+                        f"total_minor={g.get('total_minor')}, budget_minor={g.get('budget_minor')}."
+                    )
+            except httpx.HTTPError:
+                pass
         extra_context = " ".join(extra_parts)
 
         async def event_generator() -> AsyncIterator[str]:
