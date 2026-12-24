@@ -135,5 +135,5 @@ npm run build        # tsc -b && vite build
 ## AI Usage Log
 
 - **Codex**: Assisted with initial FastAPI commerce backend, Alembic migrations `0001–0003`, official MCP SDK integration, deterministic policy engine, synthetic pytest suite, and contract exporter.
-- **Antigravity**: Assisted with AWS Lambda Function URL + Neon deployment (`main`), M4.1 performance optimization, backend/MCP audit, high-value MCP checkout & optional eval budget fixes, OTel/ALB/Lambda-packaging cleanup, Genie orchestration (`genie/`), M6 evaluation runner (`evals/genie_eval.py`), restricted CORS & `GET /api/orders`, and the React + Vite + TypeScript frontend (`frontend/`).
+- **Antigravity**: Assisted with AWS Lambda (`twiggy-genie-api`, `twiggy-genie-stream`) and Neon deployment, Genie orchestration (`genie/`), Gemini 4 Neon and Gemini Live integration, persistent sessions and group ordering, M6 evaluation runner (`evals/genie_eval.py`), and the React + Vite + TypeScript frontend (`frontend/`).
 - All architecture decisions, model approvals, security boundaries, and deployment/spending gates are controlled by the repository owner.

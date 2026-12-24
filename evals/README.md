@@ -20,18 +20,16 @@ Runs the official private natural-language intent dataset (`data/private/officia
 
 - **Isolated profiles**: Issues a fresh evaluation user per intent via `POST /api/eval/token` (including profiles omitting `budget`), with bounded concurrency and HTTP `429` backoff (preserving the server's `30/min` per-IP and `120/min` global rate limits).
 - **Authoritative grading**: Validates final cart/order outcomes using enriched dish metadata (`diet`, `jain`, `allergens`, `price_minor` from preview/cart or `GET /api/dishes/{dish_id}`), rejecting no-op replies and unverified metadata.
-- **Metrics reported**: Total intents, successful intents, task success rate, constraint violations, average MCP tool calls, mean and p50/p95/p99 latency, per-model token usage, evaluation-only Bedrock USD inference cost (computed strictly inside `evals/genie_eval.py` using AWS Bedrock Converse non-cached `inputTokens` + `cacheReadInputTokens` + `cacheWriteInputTokens` + `outputTokens`), and per-case failure reasons.
+- **Metrics reported**: Total intents, successful intents, task success rate, constraint violations, average MCP tool calls, mean and p50/p95/p99 latency, per-model token usage (including Gemini `thinking_tokens`), evaluation-only USD inference cost (computed strictly inside `evals/genie_eval.py` for Amazon Nova 2 Lite and Gemini 4 Neon), and per-case failure reasons.
 
 ### Execution Modes (Distinguishing Validation vs. Live Proof)
 
 1. **Dry-run input validation (`--dry-run`)** — Validates `intents.json` structure and prints configuration with zero model or network calls. **Does not score or prove intent success.**
    ```powershell
-   $env:PYTHONPATH = "."
-   backend\.venv\Scripts\python.exe evals/genie_eval.py --dry-run
+   uv --project genie run python -m evals.genie_eval --dry-run
    ```
 2. **Offline mocked harness check (`--adapter mock`)** — Exercises runner wiring with offline test doubles (zero paid calls; never proof of live LLM quality).
-3. **Live M6 Bedrock evaluation (`--adapter bedrock --execute-live`)** — **Scheduled for December 27, 2026** upon explicit inference authorization. Final M6 results remain pending until executed.
+3. **Live M6 evaluation (`--adapter bedrock --execute-live`)** — **Scheduled for December 27, 2026** upon explicit inference authorization. Final M6 results remain pending until executed.
    ```powershell
-   $env:PYTHONPATH = "."
-   backend\.venv\Scripts\python.exe evals/genie_eval.py --adapter bedrock --execute-live --base-url https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws --output evals/reports/m6-live.json
+   uv --project genie run python -m evals.genie_eval --adapter bedrock --execute-live --base-url https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws --output evals/reports/m6-live.json
    ```
