@@ -98,7 +98,7 @@ uv run --locked pytest
 | **G1** Streaming replies & visible tool trace | Deployed (`main`) | `RESPONSE_STREAM` + LWA `:30` + `fetch` `ReadableStream` SSE; live inference verification Dec 27 |
 | **G2** Past-order preference memory | Deployed (`main`) | Backed by `GET /api/profile/preferences` |
 | **G3** Live order tracking stream | Deployed (`main`) | Authenticated SSE (`Last-Event-ID`) + `GET /api/orders` active-order recovery |
-| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 |
+| **Bonus: Hinglish** | Deployed (`main`) | Delegated natively to Bedrock Nova 2 Lite (primary) / Gemini 4 Neon (secondary, gated until live verification) |
 | **Bonus: Voice** | Deployed (disabled) | Push-to-talk WebRTC (`@google/genai`) deployed; gated (`VOICE_ENABLED=false`) awaiting final Gemini model approval |
 | **Bonus: Contextual recs** | Deployed (`main`) | Open-Meteo + local time grounded via MCP `search_restaurants` |
 | **Bonus: Group ordering** | Deployed (`main`) | Neon `0005` (`group_orders`, `group_order_members`, `group_order_items`), atomic host checkout, and `GroupOrderDrawer` UI |
