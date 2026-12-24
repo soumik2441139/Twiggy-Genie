@@ -34,16 +34,19 @@ export function CartPanel() {
 
   return (
     <aside
-      aria-label="Live cart and active order tracking"
-      className="flex h-full flex-col gap-4 overflow-y-auto p-4"
+      aria-label="Your Order and live tracking"
+      className="flex h-full flex-col gap-4 overflow-y-auto bg-[#F7F3ED]/60 p-4 sm:p-5"
     >
-      <div className="rounded-2xl border border-[#E7E2DB] bg-white p-4">
-        <div className="flex items-center justify-between gap-2 border-b border-[#E7E2DB] pb-3">
+      {/* Concept A · Editorial Desktop Live Cart ("Your Order") */}
+      <div className="rounded-[20px] border border-[#DFC0B7]/85 bg-white p-5">
+        <div className="flex items-center justify-between gap-2 border-b border-[#DFC0B7]/65 pb-3.5">
           <div className="flex items-center gap-2">
-            <ShoppingBag className="h-4 w-4 text-[#EA580C]" aria-hidden="true" />
-            <h2 className="text-sm font-semibold text-[#1C1917]">Live Cart</h2>
+            <ShoppingBag className="h-4 w-4 text-[#972B07]" aria-hidden="true" />
+            <h2 className="font-editorial text-base font-semibold text-[#1C1C18]">
+              Your Order
+            </h2>
             {cart && (
-              <span className="rounded bg-[#F3EFE9] px-1.5 py-0.5 font-mono text-[10px] text-[#57534E]">
+              <span className="font-concierge-mono rounded-full bg-[#F1EDE7] px-2 py-0.5 text-[10px] text-[#58423B]">
                 v{cart.version}
               </span>
             )}
@@ -51,7 +54,7 @@ export function CartPanel() {
           <button
             type="button"
             onClick={() => void refreshAuthoritativeState()}
-            className="rounded-lg p-1 text-[#57534E] hover:bg-[#F3EFE9] hover:text-[#1C1917]"
+            className="rounded-full p-1.5 text-[#58423B] transition-colors hover:bg-[#F1EDE7] hover:text-[#1C1C18]"
             aria-label="Refresh authoritative cart"
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -59,53 +62,53 @@ export function CartPanel() {
         </div>
 
         {!hasItems ? (
-          <div className="py-8 text-center">
-            <p className="text-xs font-medium text-[#1C1917]">
-              Your cart is empty
+          <div className="py-10 text-center">
+            <p className="font-editorial text-sm font-semibold text-[#1C1C18]">
+              Your table is empty
             </p>
-            <p className="mt-1 text-[11px] text-[#57534E]">
-              Ask Genie to search restaurants or add dishes—your cart syncs
-              automatically from MCP.
+            <p className="mt-1.5 text-xs leading-relaxed text-[#58423B]">
+              Ask Genie to explore dishes—items added via MCP sync here
+              automatically with authoritative prices.
             </p>
           </div>
         ) : (
-          <div className="mt-3 space-y-3">
+          <div className="mt-4 space-y-4">
             {cart?.restaurant && (
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-start justify-between gap-2 text-xs">
                 <div>
-                  <p className="font-semibold text-[#1C1917]">
+                  <p className="font-editorial text-sm font-semibold text-[#1C1C18]">
                     {cart.restaurant.name}
                   </p>
-                  <p className="text-[11px] text-[#57534E]">
+                  <p className="text-[11px] text-[#58423B]">
                     {cart.restaurant.cuisine} · {cart.restaurant.city}
                   </p>
                 </div>
                 {cart.eta_minutes != null && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F3EFE9] px-2 py-0.5 text-[11px] text-[#57534E]">
-                    <Clock className="h-3 w-3" aria-hidden="true" />
-                    {cart.eta_minutes}m
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F1EDE7] px-2.5 py-0.5 text-[11px] font-medium text-[#58423B]">
+                    <Clock className="h-3 w-3 text-[#972B07]" aria-hidden="true" />
+                    {cart.eta_minutes} min
                   </span>
                 )}
               </div>
             )}
 
-            <ul className="divide-y divide-[#E7E2DB]">
+            <ul className="divide-y divide-[#DFC0B7]/55">
               {cart?.items.map((item) => (
                 <li
                   key={item.dish_id}
-                  className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                  className="flex items-center justify-between gap-2.5 py-3 text-xs"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-[#1C1917]">
+                    <p className="truncate font-medium text-[#1C1C18]">
                       {item.name}
                     </p>
-                    <p className="font-mono text-[11px] text-[#57534E]">
+                    <p className="font-concierge-mono text-[11px] text-[#58423B]">
                       {formatInr(item.price_minor)} each
                     </p>
                   </div>
 
                   {/* Route cart mutations through Genie to preserve conversational constraints */}
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] p-0.5">
                     <button
                       type="button"
                       disabled={isStreaming}
@@ -117,11 +120,11 @@ export function CartPanel() {
                             : `Set quantity of ${item.name} (dish_id ${item.dish_id}) to ${item.quantity - 1}.`
                         )
                       }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E7E2DB] bg-[#FAF8F5] text-[#1C1917] hover:bg-[#F3EFE9] disabled:opacity-50"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#1C1C18] hover:bg-[#F1EDE7] disabled:opacity-50"
                     >
                       <Minus className="h-3 w-3" aria-hidden="true" />
                     </button>
-                    <span className="w-6 text-center font-mono text-xs font-medium">
+                    <span className="font-concierge-mono w-5 text-center text-xs font-medium">
                       {item.quantity}
                     </span>
                     <button
@@ -133,7 +136,7 @@ export function CartPanel() {
                           `Set quantity of ${item.name} (dish_id ${item.dish_id}) to ${item.quantity + 1}.`
                         )
                       }
-                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-[#E7E2DB] bg-[#FAF8F5] text-[#1C1917] hover:bg-[#F3EFE9] disabled:opacity-50"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[#1C1C18] hover:bg-[#F1EDE7] disabled:opacity-50"
                     >
                       <Plus className="h-3 w-3" aria-hidden="true" />
                     </button>
@@ -143,11 +146,11 @@ export function CartPanel() {
             </ul>
 
             {cart && cart.warnings.length > 0 && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 {cart.warnings.map((w, idx) => (
                   <div
                     key={`${w.code}_${idx}`}
-                    className="flex items-start gap-1.5 rounded-lg border border-[#B45309]/30 bg-amber-50 px-2.5 py-1.5 text-[11px] text-[#B45309]"
+                    className="flex items-start gap-2 rounded-[12px] border border-[#BA1A1A]/25 bg-[#FFDAD6]/55 px-3 py-2 text-[11px] text-[#93000A]"
                   >
                     <AlertTriangle
                       className="mt-0.5 h-3.5 w-3.5 shrink-0"
@@ -159,17 +162,19 @@ export function CartPanel() {
               </div>
             )}
 
-            <div className="space-y-1 border-t border-[#E7E2DB] pt-2.5 text-xs">
-              <div className="flex items-center justify-between font-semibold text-[#1C1917]">
+            <div className="space-y-1.5 border-t border-[#DFC0B7]/65 pt-3 text-xs">
+              <div className="flex items-center justify-between font-semibold text-[#1C1C18]">
                 <span>Authoritative Total</span>
-                <span className="font-mono">
+                <span className="font-concierge-mono text-sm">
                   {formatInr(cart?.total_minor ?? 0)}
                 </span>
               </div>
               {profile && (
-                <div className="flex items-center justify-between text-[11px] text-[#57534E]">
+                <div className="flex items-center justify-between text-[11px] text-[#58423B]">
                   <span>Profile budget cap</span>
-                  <span className="font-mono">{formatRupees(profile.budget)}</span>
+                  <span className="font-concierge-mono">
+                    {formatRupees(profile.budget)}
+                  </span>
                 </div>
               )}
             </div>
@@ -181,18 +186,18 @@ export function CartPanel() {
                 onClick={() =>
                   void sendMessage("Show me the order preview for my current cart.")
                 }
-                className="flex-1 rounded-xl bg-[#EA580C] px-3 py-2 text-xs font-semibold text-white hover:bg-[#C2410C] disabled:opacity-50"
+                className="min-h-[42px] flex-1 rounded-full bg-[#972B07] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#B8431F] disabled:opacity-50"
               >
-                {pendingConfirmation ? "Refresh Preview" : "Preview Order"}
+                {pendingConfirmation ? "Refresh Order Preview" : "Review Order"}
               </button>
               <button
                 type="button"
                 disabled={isStreaming}
                 onClick={() => void sendMessage("Clear my cart.")}
                 aria-label="Clear cart"
-                className="inline-flex items-center justify-center rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-2.5 py-2 text-[#57534E] hover:bg-[#F3EFE9] hover:text-[#B91C1C] disabled:opacity-50"
+                className="inline-flex min-h-[42px] w-[42px] items-center justify-center rounded-full border border-[#DFC0B7] bg-[#FDF9F3] text-[#58423B] transition-colors hover:bg-[#FFDAD6] hover:text-[#93000A] disabled:opacity-50"
               >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -200,8 +205,8 @@ export function CartPanel() {
       </div>
 
       {activeOrders.length > 0 && (
-        <div className="space-y-2">
-          <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-[#57534E]">
+        <div className="space-y-2.5">
+          <h2 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[#58423B]">
             Live Order Tracking ({activeOrders.length})
           </h2>
           {activeOrders.map((order) => (

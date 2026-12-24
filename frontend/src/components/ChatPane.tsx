@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   AlertCircle,
+  ArrowUp,
+  Clock,
   Loader2,
-  Send,
   Sparkles,
   Square,
   Star,
@@ -20,6 +21,13 @@ const STARTER_PROMPTS = [
   "Kuch tasty veg dinner suggest karo under ₹400",
   "Show top rated restaurants open right now",
 ];
+
+function timeOfDayGreeting(hour: number | undefined): string {
+  if (hour === undefined) return "Welcome back";
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 export function ChatPane() {
   const { profile } = useAuth();
@@ -61,42 +69,51 @@ export function ChatPane() {
   }
 
   const eligiblePicks = contextualOptions?.eligible_options.slice(0, 3) ?? [];
+  const ctx = contextualOptions?.context;
+  const greetingPrefix = timeOfDayGreeting(ctx?.local_hour);
 
   return (
     <section
       aria-label="Genie conversation"
-      className="flex min-h-0 flex-1 flex-col bg-[#FAF8F5]"
+      className="flex min-h-0 flex-1 flex-col bg-[#FDF9F3]"
     >
       {connectionBanner && (
         <div
           role="alert"
-          className="mx-3 mt-3 flex items-center gap-2 rounded-xl border border-[#B45309]/30 bg-amber-50 px-3.5 py-2 text-xs text-[#B45309] sm:mx-5"
+          className="mx-3.5 mt-3 flex items-center gap-2 rounded-[14px] border border-[#BA1A1A]/30 bg-[#FFDAD6]/60 px-4 py-2.5 text-xs text-[#93000A] sm:mx-6"
         >
           <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{connectionBanner}</span>
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto px-3 py-4 sm:px-5">
+      <div className="flex-1 overflow-y-auto px-3.5 py-5 sm:px-6">
         {isBootstrapping && messages.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-[#57534E]">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#EA580C]" />
-            Loading your profile, cart, and city context…
+          <div className="flex h-full items-center justify-center text-xs text-[#58423B]">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#972B07]" />
+            Loading your concierge profile, cart, and city context…
           </div>
         ) : messages.length === 0 ? (
-          <div className="mx-auto max-w-2xl space-y-6 py-6 sm:py-10">
-            <div className="space-y-2 text-center">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E2DB] bg-white px-3 py-1 text-xs font-medium text-[#57534E]">
-                <Sparkles className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
-                Genie · Powered by Amazon Bedrock &amp; Twiggy MCP
+          /* Concept C · Friendly Personal Empty Workspace translated into Concept A Editorial System */
+          <div className="mx-auto max-w-2xl space-y-7 py-6 sm:py-12">
+            <div className="space-y-3 text-center">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F1EDE7] px-3.5 py-1 text-xs font-medium text-[#58423B]">
+                <Sparkles className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
+                {ctx?.weather_available && ctx.weather
+                  ? `${ctx.weather.condition} in ${ctx.city} · ${Math.round(ctx.weather.temperature_c)}°C`
+                  : `Personal Food Concierge · ${profile?.city ?? "India"}`}
               </span>
-              <h1 className="text-2xl font-semibold tracking-tight text-[#1C1917]">
-                What are you craving in {profile?.city ?? "your city"}?
+              <h1 className="font-editorial text-2xl font-semibold leading-snug tracking-tight text-[#1C1C18] sm:text-4xl">
+                {greetingPrefix} in {profile?.city ?? "your city"}. What are we
+                craving?
               </h1>
-              <p className="text-sm text-[#57534E]">
-                Ask in English, Hindi, or Hinglish. Your dietary preference (
-                <span className="capitalize font-medium">{profile?.diet}</span>)
-                and allergen rules are enforced on every tool call.
+              <p className="mx-auto max-w-lg text-sm leading-relaxed text-[#58423B]">
+                Ask naturally in English, Hindi, or Hinglish. Your{" "}
+                <span className="font-medium capitalize text-[#1E462E]">
+                  {profile?.diet}
+                </span>{" "}
+                diet and allergen rules are enforced deterministically on every
+                tool call.
               </p>
             </div>
 
@@ -107,19 +124,20 @@ export function ChatPane() {
                   type="button"
                   disabled={isStreaming}
                   onClick={() => void sendMessage(prompt)}
-                  className="rounded-xl border border-[#E7E2DB] bg-white px-3.5 py-2 text-left text-xs font-medium text-[#1C1917] transition-colors hover:border-[#EA580C]/40 hover:bg-orange-50/40"
+                  className="rounded-full border border-[#DFC0B7] bg-white px-4 py-2 text-left text-xs font-medium text-[#1C1C18] transition-colors hover:border-[#972B07] hover:bg-[#F7F3ED] disabled:opacity-50"
                 >
                   {prompt}
                 </button>
               ))}
             </div>
 
+            {/* Concept A · Editorial Text-First Grounded Dish Cards */}
             {eligiblePicks.length > 0 && (
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-[#57534E]">
-                  Open &amp; eligible near you right now (from MCP catalogue):
+              <div className="space-y-2.5 pt-2">
+                <p className="text-xs font-medium text-[#58423B]">
+                  Curated open kitchens matching your profile right now:
                 </p>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {eligiblePicks.map((opt) => (
                     <button
                       key={opt.dish_id}
@@ -130,29 +148,36 @@ export function ChatPane() {
                           `Tell me about ${opt.dish_name} (dish_id ${opt.dish_id}) from ${opt.restaurant_name} and add 1 to my cart if it fits my budget.`
                         )
                       }
-                      className="rounded-xl border border-[#E7E2DB] bg-white p-3 text-left transition-colors hover:border-[#EA580C]/50"
+                      className="flex flex-col justify-between rounded-[18px] border border-[#DFC0B7]/85 bg-white p-4 text-left transition-colors hover:border-[#972B07] hover:bg-[#F7F3ED]/50 disabled:opacity-50"
                     >
-                      <p className="truncate text-xs font-semibold text-[#1C1917]">
-                        {opt.dish_name}
-                      </p>
-                      <p className="mt-0.5 truncate text-[11px] text-[#57534E]">
-                        {opt.restaurant_name} · {opt.cuisine}
-                      </p>
-                      <div className="mt-2 flex items-center justify-between text-[11px]">
-                        <span className="font-mono font-semibold text-[#1C1917]">
+                      <div>
+                        <p className="font-editorial text-sm font-semibold leading-snug text-[#1C1C18]">
+                          {opt.dish_name}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-[#58423B]">
+                          {opt.restaurant_name} · {opt.cuisine}
+                        </p>
+                      </div>
+                      <div className="mt-3 flex items-center justify-between border-t border-[#DFC0B7]/50 pt-2.5 text-xs">
+                        <span className="font-concierge-mono font-semibold text-[#1C1C18]">
                           {formatInr(opt.price_minor)}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[#57534E]">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#58423B]">
                           {opt.rating != null && (
-                            <>
+                            <span className="inline-flex items-center gap-0.5">
                               <Star
-                                className="h-3 w-3 text-[#EA580C]"
+                                className="h-3 w-3 text-[#972B07]"
                                 aria-hidden="true"
                               />
                               {opt.rating}
-                            </>
+                            </span>
                           )}
-                          {opt.eta_minutes != null && ` · ${opt.eta_minutes}m`}
+                          {opt.eta_minutes != null && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                              {opt.eta_minutes}m
+                            </span>
+                          )}
                         </span>
                       </div>
                     </button>
@@ -162,7 +187,8 @@ export function ChatPane() {
             )}
           </div>
         ) : (
-          <div className="mx-auto max-w-3xl space-y-4">
+          /* Concept A · Active Editorial Conversation Thread */
+          <div className="mx-auto max-w-3xl space-y-5">
             {messages.map((msg) => {
               if (msg.role === "system") {
                 return (
@@ -171,7 +197,7 @@ export function ChatPane() {
                     className="flex justify-center"
                     role="status"
                   >
-                    <span className="rounded-full border border-[#E7E2DB] bg-white px-3 py-1 text-[11px] font-medium text-[#57534E]">
+                    <span className="rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3.5 py-1 text-[11px] font-medium text-[#58423B]">
                       {msg.text}
                     </span>
                   </div>
@@ -189,10 +215,10 @@ export function ChatPane() {
                   className={`flex ${isUser ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[90%] sm:max-w-[82%] ${
+                    className={`max-w-[92%] sm:max-w-[84%] ${
                       isUser
-                        ? "rounded-2xl rounded-br-sm bg-[#1C1917] px-4 py-2.5 text-sm text-white"
-                        : "w-full rounded-2xl rounded-bl-sm border border-[#E7E2DB] bg-white px-4 py-3 text-sm text-[#1C1917]"
+                        ? "rounded-[20px] rounded-br-[6px] bg-[#31302D] px-4 py-3 text-sm leading-relaxed text-[#F4F0EA]"
+                        : "w-full rounded-[20px] rounded-bl-[6px] border border-[#DFC0B7]/85 bg-white px-5 py-4 text-sm text-[#1C1C18]"
                     }`}
                   >
                     {!isUser && msg.tools && msg.tools.length > 0 && (
@@ -200,7 +226,7 @@ export function ChatPane() {
                     )}
 
                     {msg.isError ? (
-                      <div className="flex items-start gap-2 rounded-lg border border-[#B91C1C]/30 bg-red-50 px-3 py-2 text-xs text-[#B91C1C]">
+                      <div className="flex items-start gap-2.5 rounded-[14px] border border-[#BA1A1A]/30 bg-[#FFDAD6]/60 px-3.5 py-2.5 text-xs text-[#93000A]">
                         <AlertCircle
                           className="mt-0.5 h-4 w-4 shrink-0"
                           aria-hidden="true"
@@ -222,12 +248,12 @@ export function ChatPane() {
                     ) : (
                       !isUser &&
                       isStreaming && (
-                        <span className="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
+                        <span className="inline-flex items-center gap-2 text-xs text-[#58423B]">
                           <Loader2
-                            className="h-3.5 w-3.5 animate-spin text-[#EA580C]"
+                            className="h-3.5 w-3.5 animate-spin text-[#972B07]"
                             aria-hidden="true"
                           />
-                          Genie is working…
+                          Genie is checking live kitchens…
                         </span>
                       )
                     )}
@@ -237,7 +263,7 @@ export function ChatPane() {
                     )}
 
                     {!isUser && linkedOrder && (
-                      <div className="mt-3">
+                      <div className="mt-3.5">
                         <OrderTrackerCard order={linkedOrder} />
                       </div>
                     )}
@@ -250,18 +276,19 @@ export function ChatPane() {
         )}
       </div>
 
-      {/* Grouped polite live region for screen readers (avoids per-token spam) */}
+      {/* Grouped polite live region for screen readers */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {isStreaming ? "Genie is responding" : ""}
       </div>
 
       <VoiceDock />
 
+      {/* Concept C · Sticky Pill Composer in Concept A Ivory/Terracotta Palette */}
       <form
         onSubmit={handleSubmit}
-        className="border-t border-[#E7E2DB] bg-white px-3 py-3 sm:px-5"
+        className="border-t border-[#DFC0B7]/75 bg-[#FDF9F3] px-3.5 py-3 sm:px-6"
       >
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
+        <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-[26px] border border-[#DFC0B7] bg-white p-1.5 pl-4 shadow-xs focus-within:border-[#972B07]">
           <label htmlFor="genie-composer" className="sr-only">
             Message Genie
           </label>
@@ -273,14 +300,14 @@ export function ChatPane() {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isStreaming}
-            placeholder="Ask Genie in English, Hindi, or Hinglish… (Enter to send)"
-            className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-3.5 py-2.5 text-sm text-[#1C1917] placeholder:text-[#57534E]/70 disabled:opacity-60"
+            placeholder="Tell Genie what you're craving in English, Hindi, or Hinglish…"
+            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-sm text-[#1C1C18] placeholder:text-[#58423B]/70 focus:outline-none disabled:opacity-60"
           />
           {isStreaming ? (
             <button
               type="button"
               onClick={stopStreaming}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[#B91C1C]/30 bg-red-50 px-3.5 text-xs font-semibold text-[#B91C1C] hover:bg-red-100"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#FFDAD6] px-4 text-xs font-semibold text-[#93000A] transition-colors hover:bg-[#BA1A1A] hover:text-white"
             >
               <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
               Stop
@@ -290,10 +317,10 @@ export function ChatPane() {
               type="submit"
               disabled={!draft.trim()}
               aria-label="Send message"
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[#EA580C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#C2410C] disabled:opacity-50"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#972B07] text-white transition-colors hover:bg-[#B8431F] disabled:opacity-45 sm:w-auto sm:gap-1.5 sm:px-4"
             >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Send</span>
+              <ArrowUp className="h-4 w-4" aria-hidden="true" />
+              <span className="hidden text-xs font-semibold sm:inline">Send</span>
             </button>
           )}
         </div>

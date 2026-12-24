@@ -21,12 +21,12 @@ export function ContextBanner() {
     : null;
 
   return (
-    <div className="border-b border-[#E7E2DB] bg-[#F3EFE9]/70 px-3 py-2 sm:px-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2 text-[#57534E]">
+    <div className="border-b border-[#DFC0B7]/65 bg-[#F7F3ED] px-3.5 py-2 sm:px-6">
+      <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-[#58423B]">
           {formattedTime && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 border border-[#E7E2DB]">
-              <Clock className="h-3 w-3 text-[#EA580C]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7]/80 bg-white px-3 py-0.5">
+              <Clock className="h-3 w-3 text-[#972B07]" aria-hidden="true" />
               <span>
                 {ctx?.city} · {formattedTime}
               </span>
@@ -35,22 +35,25 @@ export function ContextBanner() {
 
           {ctx &&
             (ctx.weather_available && weather ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 border border-[#E7E2DB]">
-                <Cloud className="h-3 w-3 text-[#57534E]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7]/80 bg-white px-3 py-0.5">
+                <Cloud className="h-3 w-3 text-[#58423B]" aria-hidden="true" />
                 <span>
-                  Live weather: {Math.round(weather.temperature_c)}°C,{" "}
-                  {weather.condition}
+                  Live weather:{" "}
+                  <span className="font-concierge-mono text-[#1C1C18]">
+                    {Math.round(weather.temperature_c)}°C
+                  </span>
+                  , {weather.condition}
                 </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 border border-[#E7E2DB] text-[#57534E]/80">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7]/70 bg-white/80 px-3 py-0.5 text-[#58423B]/80">
                 <CloudOff className="h-3 w-3" aria-hidden="true" />
                 <span>Weather unavailable</span>
               </span>
             ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {hasHistory && (
             <button
               type="button"
@@ -60,10 +63,10 @@ export function ContextBanner() {
                   "Suggest my usual order based on my past delivered orders and check if it is available now."
                 )
               }
-              className="inline-flex items-center gap-1 rounded-full border border-[#EA580C]/30 bg-white px-2.5 py-1 text-[11px] font-medium text-[#EA580C] hover:bg-orange-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#972B07]/30 bg-white px-3 py-1 text-[11px] font-medium text-[#972B07] transition-colors hover:bg-[#FDDBD2]/40 disabled:opacity-50"
             >
               <History className="h-3 w-3" aria-hidden="true" />
-              Your usual ({preferences?.sample_orders} past orders)
+              Your usual ({preferences?.sample_orders} delivered)
             </button>
           )}
 
@@ -76,13 +79,16 @@ export function ContextBanner() {
                   `Suggest something good right now for ${ctx?.city ?? "my city"} based on the current time, weather, and my profile preferences.`
                 )
               }
-              className="inline-flex items-center gap-1 rounded-full border border-[#E7E2DB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1 text-[11px] font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-50"
             >
-              <Sparkles className="h-3 w-3 text-[#EA580C]" aria-hidden="true" />
-              Contextual pick
+              <Sparkles className="h-3 w-3 text-[#972B07]" aria-hidden="true" />
+              <span>Contextual pick</span>
               {eligible[0] && (
-                <span className="hidden text-[#57534E] sm:inline">
-                  · e.g. {eligible[0].dish_name} ({formatInr(eligible[0].price_minor)})
+                <span className="hidden text-[#58423B] sm:inline">
+                  · {eligible[0].dish_name}{" "}
+                  <span className="font-concierge-mono">
+                    ({formatInr(eligible[0].price_minor)})
+                  </span>
                 </span>
               )}
             </button>
