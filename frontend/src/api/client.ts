@@ -24,11 +24,26 @@ export class ApiError extends Error {
 
 export async function parseErrorResponse(res: Response): Promise<ApiError> {
   try {
-    const body = (await res.json()) as Partial<Problem> & { detail?: string };
+    const body = (await res.json()) as Partial<Problem> & { detail?: unknown };
+    let detailMsg: string | undefined;
+    if (typeof body.detail === "string") {
+      detailMsg = body.detail;
+    } else if (Array.isArray(body.detail)) {
+      detailMsg = body.detail
+        .map((item) =>
+          item && typeof item === "object" && "msg" in item
+            ? String((item as { msg: unknown }).msg)
+            : String(item)
+        )
+        .filter(Boolean)
+        .join("; ");
+    } else if (body.detail && typeof body.detail === "object") {
+      detailMsg = JSON.stringify(body.detail);
+    }
     return new ApiError(
       res.status,
       body.code || (res.status === 401 ? "UNAUTHORIZED" : "REQUEST_FAILED"),
-      body.message || body.detail || `Request failed (${res.status})`,
+      body.message || detailMsg || `Request failed (${res.status})`,
       Boolean(body.retryable)
     );
   } catch {

@@ -18,6 +18,7 @@ export function VoiceDock() {
 
   const [status, setStatus] = useState<VoiceClientStatus>("idle");
   const [transcript, setTranscript] = useState<string>("");
+  const [agentTranscript, setAgentTranscript] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   const clientRef = useRef<ActiveVoiceClient | null>(null);
@@ -54,6 +55,7 @@ export function VoiceDock() {
   async function startSession() {
     setError(null);
     setTranscript("");
+    setAgentTranscript("");
     setStatus("connecting");
     try {
       const token = getAccessToken() ?? (await refreshSession());
@@ -68,7 +70,8 @@ export function VoiceDock() {
       const client = await connectGeminiLivePtt(creds, audioRef.current, {
         onStatus: setStatus,
         onTranscript: setTranscript,
-        onError: setError,
+        onAgentTranscript: setAgentTranscript,
+        onError: (msg) => setError(msg || null),
         onDelegateUtterance: async (utterance, utteranceId) => {
           const reply = await submitVoiceUtterance(
             creds.voice_session_id,
@@ -96,6 +99,7 @@ export function VoiceDock() {
     await clientRef.current?.close();
     clientRef.current = null;
     setTranscript("");
+    setAgentTranscript("");
     setError(null);
     setStatus("idle");
   }
@@ -190,8 +194,15 @@ export function VoiceDock() {
       </div>
 
       {transcript && (
-        <p className="mx-auto mt-1.5 max-w-3xl truncate text-[11px] text-[#58423B]">
+        <p className="mx-auto mt-1.5 max-w-3xl text-[11px] text-[#58423B]">
           Heard: <span className="font-medium text-[#1C1C18]">{transcript}</span>
+        </p>
+      )}
+
+      {agentTranscript && (
+        <p className="mx-auto mt-1 max-w-3xl text-[11px] text-[#58423B]">
+          Genie:{" "}
+          <span className="font-medium text-[#1C1C18]">{agentTranscript}</span>
         </p>
       )}
 

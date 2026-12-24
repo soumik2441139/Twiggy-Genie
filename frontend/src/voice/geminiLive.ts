@@ -21,6 +21,7 @@ export type VoiceClientStatus =
 export interface VoiceClientCallbacks {
   onStatus: (status: VoiceClientStatus) => void;
   onTranscript: (text: string) => void;
+  onAgentTranscript: (text: string) => void;
   onError: (message: string) => void;
   onDelegateUtterance: (
     utterance: string,
@@ -156,10 +157,14 @@ export async function connectGeminiLivePtt(
 
         if (
           eventType === "output.transcript.stop" &&
-          event.source === "user" &&
-          typeof event.text === "string"
+          typeof event.text === "string" &&
+          event.text.trim()
         ) {
-          callbacks.onTranscript(event.text);
+          if (event.source === "user") {
+            callbacks.onTranscript(event.text);
+          } else {
+            callbacks.onAgentTranscript(event.text);
+          }
           continue;
         }
 
@@ -185,12 +190,16 @@ export async function connectGeminiLivePtt(
           }
 
           callbacks.onTranscript(utterance);
+          callbacks.onError("");
           callbacks.onStatus("processing");
+          const safeCallSuffix = callId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-40);
+          const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
           try {
             const spokenReply = await callbacks.onDelegateUtterance(
               utterance,
-              `${creds.voice_session_id}_${callId}`
+              utteranceId
             );
+            callbacks.onAgentTranscript(spokenReply);
             callbacks.onStatus("speaking");
             await session.send({
               event_type: "function_result",
