@@ -1197,3 +1197,15 @@ def test_nova_to_gemini_fallback_and_eval_cost_calculation() -> None:
         cache_read_tokens=1_000_000,
     )
     assert cost == 18.15
+
+
+def test_prompts_forbid_suggesting_allergen_or_diet_relaxation() -> None:
+    """Both text and voice system prompts must forbid suggesting allergen or diet relaxation."""
+    from genie.orchestrator import SYSTEM_PROMPT
+    from genie.voice import VOICE_SYSTEM_INSTRUCTION
+
+    for prompt in (SYSTEM_PROMPT, VOICE_SYSTEM_INSTRUCTION):
+        lower = prompt.lower()
+        assert "never suggest relaxing" in lower
+        assert "allergen" in lower
+        assert "budget" in lower

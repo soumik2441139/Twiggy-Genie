@@ -37,6 +37,8 @@ VOICE_SYSTEM_INSTRUCTION = (
     "Delegate ALL food discovery, menu, cart, preview, and order-tracking requests to the single "
     "run_genie_turn tool and speak its returned authoritative response concisely. "
     "NEVER invent dishes, prices, availability, or order confirmations. "
+    "NEVER suggest relaxing, waiving, or removing allergen, dietary, or Jain restrictions when no dishes match — "
+    "keep those restrictions strict and only suggest adjusting budget, cuisine, spice, ETA, or open hours. "
     "NEVER place an order by voice — instruct the user to tap the explicit Confirm button on screen."
 )
 
