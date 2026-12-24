@@ -18,10 +18,21 @@ EXCLUDED_APP_MODULES = frozenset(
 )
 FORBIDDEN_PREFIXES = (
     "app/app/",
+    "alembic/",
+    "alembic-",
+    "mako/",
+    "mako-",
     "tests/",
     "data/",
     ".internal/",
     ".env",
+)
+EXCLUDED_RUNTIME_PREFIXES = (
+    "alembic/",
+    "alembic-",
+    "mako/",
+    "mako-",
+    "bin/",
 )
 
 
@@ -93,7 +104,7 @@ def build_package(repo_root: Path) -> dict[str, int]:
                 "__pycache__" in rel
                 or rel.endswith((".pyc", ".pyo"))
                 or rel == ".lock"
-                or rel.startswith("bin/")
+                or any(rel.startswith(p) for p in EXCLUDED_RUNTIME_PREFIXES)
             ):
                 continue
             if any(rel.startswith(p) for p in FORBIDDEN_PREFIXES):
@@ -107,6 +118,8 @@ def build_package(repo_root: Path) -> dict[str, int]:
             raise RuntimeError("Missing app/lambda_handler.py in Lambda package")
         if any(n.startswith("app/app/") for n in names):
             raise RuntimeError("Duplicate app/app/ nesting detected in Lambda package")
+        if any(n.startswith(("alembic/", "mako/")) for n in names):
+            raise RuntimeError("Migration-only dependencies found in Lambda package")
 
     return {"files": file_count, "zip_bytes": zip_path.stat().st_size}
 
