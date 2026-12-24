@@ -7,6 +7,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.auth import Auth, Identity
 from app.carts import Carts
 from app.catalogue import Catalogue
+from app.groups import Groups
 from app.orders import Orders
 from app.schemas import (
     Approval,
@@ -14,8 +15,17 @@ from app.schemas import (
     CatalogId,
     Credentials,
     DishView,
+    EvalProfileInput,
     EvalToken,
     EventView,
+    GroupCheckoutRequest,
+    GroupCheckoutResponse,
+    GroupCreate,
+    GroupCreateResponse,
+    GroupItemAdd,
+    GroupItemUpdate,
+    GroupJoin,
+    GroupView,
     Menu,
     Mutation,
     OrderView,
@@ -24,7 +34,6 @@ from app.schemas import (
     Preview,
     Problem,
     Profile,
-    ProfileInput,
     ProfileUpdate,
     Refresh,
     RestaurantView,
@@ -33,7 +42,6 @@ from app.schemas import (
     SessionTokens,
     Signup,
 )
-from app.telemetry import operation
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -42,7 +50,13 @@ def peer(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> APIRouter:
+def routes(
+    auth: Auth,
+    catalogue: Catalogue,
+    carts: Carts,
+    orders: Orders,
+    groups: Groups | None = None,
+) -> APIRouter:
     router = APIRouter(
         prefix="/api",
         responses={
@@ -56,13 +70,12 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> Identity:
-        with operation("auth.resolve"):
-            is_mutation = request.method != "GET"
-            return auth.resolve(
-                credentials.credentials if credentials else None,
-                rate_operation="rest-mutation" if is_mutation else None,
-                rate_limit=60 if is_mutation else None,
-            )
+        is_mutation = request.method != "GET"
+        return auth.resolve(
+            credentials.credentials if credentials else None,
+            rate_operation="rest-mutation" if is_mutation else None,
+            rate_limit=60 if is_mutation else None,
+        )
 
     CurrentUser = Annotated[Identity, Depends(identity)]
 
@@ -84,7 +97,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         return Response(status_code=204)
 
     @router.post("/eval/token")
-    def eval_token(data: ProfileInput, request: Request) -> EvalToken:
+    def eval_token(data: EvalProfileInput, request: Request) -> EvalToken:
         return auth.evaluation(data, peer(request))
 
     @router.get("/profile")
@@ -101,8 +114,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
 
     @router.get("/restaurants")
     def search(filters: Annotated[Search, Query()], user: CurrentUser) -> SearchResult:
-        with operation("catalogue.search"):
-            return catalogue.search(user, filters)
+        return catalogue.search(user, filters)
 
     @router.get("/restaurants/{restaurant_id}")
     def restaurant(restaurant_id: CatalogId, user: CurrentUser) -> RestaurantView:
@@ -124,8 +136,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
 
     @router.post("/cart/items")
     def mutate_cart(command: Mutation, user: CurrentUser) -> CartView:
-        with operation("cart.mutate"):
-            return carts.mutate(user, command)
+        return carts.mutate(user, command)
 
     @router.post("/orders/preview")
     def preview(user: CurrentUser) -> Preview:
@@ -135,6 +146,14 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
     def approve(data: Approval, user: CurrentUser) -> Response:
         orders.approve(user, data)
         return Response(status_code=204)
+
+    @router.get("/orders")
+    def list_orders(
+        user: CurrentUser,
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        offset: Annotated[int, Query(ge=0, le=1000)] = 0,
+    ) -> list[OrderView]:
+        return orders.list_orders(user, limit=limit, offset=offset)
 
     @router.post("/orders")
     def place(command: Placement, user: CurrentUser) -> OrderView:
@@ -155,5 +174,59 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         after: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
     ) -> list[EventView]:
         return orders.events(user, str(order_id), after)
+
+    if groups is not None:
+
+        @router.post("/groups", status_code=201)
+        def create_group(data: GroupCreate, user: CurrentUser) -> GroupCreateResponse:
+            return groups.create(user, data)
+
+        @router.post("/groups/join")
+        def join_group(data: GroupJoin, user: CurrentUser) -> GroupView:
+            return groups.join(user, data)
+
+        @router.get("/groups/{group_id}")
+        def get_group(group_id: UUID, user: CurrentUser) -> GroupView:
+            return groups.get(user, str(group_id))
+
+        @router.post("/groups/{group_id}/items")
+        def add_group_item(
+            group_id: UUID, data: GroupItemAdd, user: CurrentUser
+        ) -> GroupView:
+            return groups.add_item(user, str(group_id), data)
+
+        @router.patch("/groups/{group_id}/items/{item_id}")
+        def update_group_item(
+            group_id: UUID,
+            item_id: UUID,
+            data: GroupItemUpdate,
+            user: CurrentUser,
+        ) -> GroupView:
+            return groups.update_item(user, str(group_id), str(item_id), data)
+
+        @router.delete("/groups/{group_id}/items/{item_id}")
+        def delete_group_item(
+            group_id: UUID, item_id: UUID, user: CurrentUser
+        ) -> GroupView:
+            return groups.delete_item(user, str(group_id), str(item_id))
+
+        @router.post("/groups/{group_id}/leave", status_code=204)
+        def leave_group(group_id: UUID, user: CurrentUser) -> Response:
+            groups.leave(user, str(group_id))
+            return Response(status_code=204)
+
+        @router.post("/groups/{group_id}/cancel")
+        def cancel_group(group_id: UUID, user: CurrentUser) -> GroupView:
+            return groups.cancel(user, str(group_id))
+
+        @router.post("/groups/{group_id}/unlock")
+        def unlock_group(group_id: UUID, user: CurrentUser) -> GroupView:
+            return groups.unlock(user, str(group_id))
+
+        @router.post("/groups/{group_id}/checkout")
+        def checkout_group(
+            group_id: UUID, data: GroupCheckoutRequest, user: CurrentUser
+        ) -> GroupCheckoutResponse:
+            return groups.checkout(user, str(group_id), data)
 
     return router

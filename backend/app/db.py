@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from time import perf_counter
 
-from opentelemetry import trace
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -32,17 +31,9 @@ class Database:
 
     @contextmanager
     def transaction(self) -> Iterator[Session]:
-        tracer = trace.get_tracer("twiggy")
         start = perf_counter()
         try:
-            with (
-                tracer.start_as_current_span(
-                    "db.transaction",
-                    record_exception=False,
-                    set_status_on_exception=False,
-                ),
-                self.sessions.begin() as session,
-            ):
+            with self.sessions.begin() as session:
                 yield session
         finally:
             add_db_duration((perf_counter() - start) * 1000)

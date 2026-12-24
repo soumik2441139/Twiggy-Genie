@@ -20,6 +20,7 @@ coverage/
 Thumbs.db
 .ruff_cache/
 .mypy_cache/
+*.tsbuildinfo
 
 # Private local development and agent coordination
 /.internal/
@@ -34,7 +35,9 @@ Thumbs.db
 /RELEASE_GATE.md
 /REQUIREMENTS_MATRIX.md
 /SECURITY.md
-/data/
-/backend/tests/
+/data/*
+!/data/fixtures/
+/data/fixtures/*
+!/data/fixtures/development.json
 /evals/cases/
 /evals/reports/

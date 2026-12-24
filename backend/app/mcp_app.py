@@ -13,7 +13,7 @@ from app.errors import DomainError
 from app.main import create_app as create_commerce_app
 from app.main import problem_response
 from app.mcp_server import contracts, make_mcp
-from app.telemetry import operation, reject
+from app.telemetry import reject
 
 
 def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastAPI:
@@ -35,18 +35,17 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
         async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
             request = Request(scope)
             try:
-                with operation("auth.mcp"):
-                    scheme, raw = get_authorization_scheme_param(
-                        request.headers.get("authorization")
+                scheme, raw = get_authorization_scheme_param(
+                    request.headers.get("authorization")
+                )
+                authenticated = await run_in_threadpool(
+                    lambda: auth.resolve(
+                        raw if scheme.lower() == "bearer" else None,
+                        rate_operation="mcp-user",
+                        rate_limit=90,
                     )
-                    authenticated = await run_in_threadpool(
-                        lambda: auth.resolve(
-                            raw if scheme.lower() == "bearer" else None,
-                            rate_operation="mcp-user",
-                            rate_limit=90,
-                        )
-                    )
-                    request.state.identity = authenticated
+                )
+                request.state.identity = authenticated
             except DomainError as exc:
                 reject(exc)
                 await problem_response(exc.problem, exc.status)(scope, receive, send)

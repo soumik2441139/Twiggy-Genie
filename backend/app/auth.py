@@ -15,7 +15,9 @@ from app.db import Clock, Database
 from app.errors import DomainError, unauthorized
 from app.models import AuthSession, Cart, RateBucket, User
 from app.schemas import (
+    UNSPECIFIED_EVAL_BUDGET_MINOR,
     Credentials,
+    EvalProfileInput,
     EvalToken,
     Profile,
     ProfileInput,
@@ -94,11 +96,13 @@ class Auth:
         return access, refresh
 
     @staticmethod
-    def set_profile(user: User, data: ProfileInput) -> None:
+    def set_profile(user: User, data: ProfileInput | EvalProfileInput) -> None:
         user.city = data.city
         user.diet = data.diet
         user.allergens = data.allergens
-        user.budget_minor = minor(data.budget)
+        user.budget_minor = (
+            UNSPECIFIED_EVAL_BUDGET_MINOR if data.budget is None else minor(data.budget)
+        )
         if isinstance(data, ProfileUpdate):
             user.address = data.address
             user.latitude = data.latitude
@@ -122,14 +126,17 @@ class Auth:
         }
         from decimal import Decimal
 
-        return Profile.model_validate(
-            {**payload, "budget": Decimal(user.budget_minor) / 100}
+        budget_value = (
+            None
+            if user.evaluation and user.budget_minor == UNSPECIFIED_EVAL_BUDGET_MINOR
+            else Decimal(user.budget_minor) / 100
         )
+        return Profile.model_validate({**payload, "budget": budget_value})
 
     def make_user(
         self,
         session: Session,
-        data: ProfileInput,
+        data: ProfileInput | EvalProfileInput,
         *,
         evaluation: bool,
         email: str | None = None,
@@ -202,7 +209,7 @@ class Auth:
                 )
             return self._session_tokens(*self._new_session(session, user))
 
-    def evaluation(self, data: ProfileInput, ip: str) -> EvalToken:
+    def evaluation(self, data: EvalProfileInput, ip: str) -> EvalToken:
         if not self.settings.eval_enabled:
             raise DomainError(
                 "NOT_FOUND", "Evaluation token issuance is disabled.", 404

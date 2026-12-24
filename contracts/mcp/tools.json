@@ -2767,10 +2767,15 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Place the preview after user approval. Requires its confirmation_id. An exact retry returns the existing order. High-value orders need separate acknowledgement.",
+      "description": "Place the preview after user approval. Requires its confirmation_id. An exact retry returns the existing order. Orders above ₹2,000 require separate explicit user confirmation before setting acknowledge_high_value=true.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "acknowledge_high_value": {
+            "default": false,
+            "title": "Acknowledge High Value",
+            "type": "boolean"
+          },
           "confirmation_id": {
             "pattern": "^[A-Za-z0-9_-]{43}$",
             "title": "Confirmation Id",

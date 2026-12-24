@@ -36,7 +36,7 @@ from app.schemas import (
     Status,
     StatusChange,
 )
-from app.telemetry import event, operation
+from app.telemetry import event
 
 NEXT_STATE = {
     "PLACED": "ACCEPTED",
@@ -121,7 +121,7 @@ class Orders:
         return cart, result
 
     def preview(self, identity: Identity) -> Preview:
-        with operation("order.preview"), self.db.transaction() as session:
+        with self.db.transaction() as session:
             user = owner(session, identity, lock=True)
             pending = session.scalar(
                 select(func.count())
@@ -234,7 +234,7 @@ class Orders:
         return cart, snapshot
 
     def approve(self, identity: Identity, approval: Approval) -> None:
-        with operation("order.approve"), self.db.transaction() as session:
+        with self.db.transaction() as session:
             user = owner(session, identity, lock=True)
             confirmation = self._confirmation(session, user, approval.confirmation_id)
             self._validate(session, user, confirmation)
@@ -247,7 +247,7 @@ class Orders:
                 confirmation.approved_at = self.clock()
 
     def place(self, identity: Identity, command: Placement) -> OrderView:
-        with operation("order.place"), self.db.transaction() as session:
+        with self.db.transaction() as session:
             user = owner(session, identity, lock=True)
             confirmation = self._confirmation(session, user, command.confirmation_id)
             if command.idempotency_key:
@@ -278,10 +278,12 @@ class Orders:
                 snapshot.total_minor > HIGH_VALUE_MINOR
                 and confirmation.approved_at is None
             ):
-                raise DomainError(
-                    "HIGH_VALUE_APPROVAL_REQUIRED",
-                    "Acknowledge the high-value preview before checkout.",
-                )
+                if not command.acknowledge_high_value:
+                    raise DomainError(
+                        "HIGH_VALUE_APPROVAL_REQUIRED",
+                        "Acknowledge the high-value preview before checkout.",
+                    )
+                confirmation.approved_at = self.clock()
             if user.evaluation:
                 orders = session.scalar(
                     select(func.count())
@@ -357,6 +359,69 @@ class Orders:
         if self.settings.simulator_on_demand:
             self.tick()
 
+    def list_orders(
+        self, identity: Identity, *, limit: int = 20, offset: int = 0
+    ) -> list[OrderView]:
+        """Return bounded, deterministically ordered orders owned by the authenticated user."""
+        with self.db.transaction() as session:
+            rows = list(
+                session.scalars(
+                    select(Order)
+                    .where(Order.user_id == identity.user_id)
+                    .order_by(Order.created_at.desc(), Order.id.desc())
+                    .offset(offset)
+                    .limit(limit)
+                )
+            )
+            if not rows:
+                return []
+            order_ids = [row.id for row in rows]
+            items_by_order: dict[str, list[OrderLine]] = {oid: [] for oid in order_ids}
+            for item in session.scalars(
+                select(OrderItem)
+                .where(OrderItem.order_id.in_(order_ids))
+                .order_by(OrderItem.order_id, OrderItem.dish_id)
+            ):
+                items_by_order[item.order_id].append(
+                    OrderLine(
+                        dish_id=item.dish_id,
+                        name=item.name,
+                        quantity=item.quantity,
+                        unit_price_minor=item.unit_price_minor,
+                    )
+                )
+            history_by_order: dict[str, dict[str, datetime]] = {
+                oid: {} for oid in order_ids
+            }
+            for hist in session.scalars(
+                select(OrderHistory).where(OrderHistory.order_id.in_(order_ids))
+            ):
+                history_by_order[hist.order_id][hist.status] = hist.at
+            states = (*NEXT_STATE, "DELIVERED", "CANCELLED")
+            return [
+                OrderView.model_validate(
+                    {
+                        "order_id": row.id,
+                        "restaurant_id": row.restaurant_id,
+                        "restaurant_name": row.restaurant_name,
+                        "status": row.status,
+                        "total_minor": row.total_minor,
+                        "eta_minutes": row.eta_minutes,
+                        "created_at": row.created_at,
+                        "items": items_by_order[row.id],
+                        "history": [
+                            StatusChange(
+                                status=cast(Status, state),
+                                at=history_by_order[row.id][state],
+                            )
+                            for state in states
+                            if state in history_by_order[row.id]
+                        ],
+                    }
+                )
+                for row in rows
+            ]
+
     def track(self, identity: Identity, order_id: str) -> OrderView:
         self._maybe_tick()
         with self.db.transaction() as session:
@@ -364,7 +429,7 @@ class Orders:
 
     def cancel(self, identity: Identity, order_id: str) -> OrderView:
         self._maybe_tick()
-        with operation("order.cancel"), self.db.transaction() as session:
+        with self.db.transaction() as session:
             order = self._owned_order(session, identity, order_id, lock=True)
             if order.status == "CANCELLED":
                 return order_view(session, order)
@@ -391,7 +456,7 @@ class Orders:
         event(session, order.user_id, order.id, kind, at, {"status": status})
 
     def tick(self) -> int:
-        with operation("order.simulator"), self.db.transaction() as session:
+        with self.db.transaction() as session:
             now = self.clock()
             expired = session.scalars(
                 select(Confirmation)

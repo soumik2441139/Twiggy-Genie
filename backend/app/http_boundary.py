@@ -1,9 +1,7 @@
 from time import perf_counter
 from uuid import uuid4
 
-from opentelemetry import trace
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -12,26 +10,13 @@ from app.db import Clock
 from app.telemetry import (
     db_duration_ms_var,
     emit,
+    error_code_var,
     mcp_tool_var,
-    operation,
     request_id,
     serialization_duration_ms_var,
 )
 
 MAX_BODY = 32768
-
-
-class HostPolicy(TrustedHostMiddleware):
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        # ALB health probes address the target IP directly.
-        if (
-            scope["type"] == "http"
-            and scope["method"] == "GET"
-            and scope["path"] == "/health/ready"
-        ):
-            await self.app(scope, receive, send)
-            return
-        await super().__call__(scope, receive, send)
 
 
 class Boundary:
@@ -47,10 +32,10 @@ class Boundary:
         db_token = db_duration_ms_var.set(0.0)
         ser_token = serialization_duration_ms_var.set(0.0)
         tool_token = mcp_tool_var.set(None)
+        code_token = error_code_var.set(None)
         start = perf_counter()
         status = 500
         response_started = False
-        trace_id = None
         error_type = None
 
         async def record(message: Message) -> None:
@@ -65,6 +50,7 @@ class Boundary:
             await send(message)
 
         async def deny(code: str, status_code: int) -> None:
+            error_code_var.set(code)
             await JSONResponse(
                 {
                     "allowed": False,
@@ -76,64 +62,60 @@ class Boundary:
             )(scope, receive, record)
 
         try:
-            with operation("http"):
-                context = trace.get_current_span().get_span_context()
-                trace_id = (
-                    format(context.trace_id, "032x") if context.is_valid else None
-                )
-                headers = Headers(scope=scope)
-                origin = headers.get("origin")
-                if (
-                    scope["path"].rstrip("/") == "/mcp"
-                    and origin is not None
-                    and origin not in self.settings.allowed_origins
+            headers = Headers(scope=scope)
+            origin = headers.get("origin")
+            if (
+                scope["path"].rstrip("/") == "/mcp"
+                and origin is not None
+                and origin not in self.settings.allowed_origins
+            ):
+                await deny("ORIGIN_FORBIDDEN", 403)
+                return
+            if len(headers.getlist("authorization")) > 1:
+                await deny("INVALID_AUTH_HEADER", 400)
+                return
+            if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
+                declared = headers.get("content-length")
+                if declared is not None and (
+                    not declared.isascii()
+                    or not declared.isdecimal()
+                    or len(declared) > 10
                 ):
-                    await deny("ORIGIN_FORBIDDEN", 403)
+                    await deny("INVALID_CONTENT_LENGTH", 400)
                     return
-                if len(headers.getlist("authorization")) > 1:
-                    await deny("INVALID_AUTH_HEADER", 400)
+                if declared is not None and int(declared) > MAX_BODY:
+                    await deny("PAYLOAD_TOO_LARGE", 413)
                     return
-                if scope["method"] in {"POST", "PUT", "PATCH", "DELETE"}:
-                    declared = headers.get("content-length")
-                    if declared is not None and (
-                        not declared.isascii()
-                        or not declared.isdecimal()
-                        or len(declared) > 10
-                    ):
-                        await deny("INVALID_CONTENT_LENGTH", 400)
+                body = bytearray()
+                while True:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
                         return
-                    if declared is not None and int(declared) > MAX_BODY:
+                    body.extend(message.get("body", b""))
+                    if len(body) > MAX_BODY:
                         await deny("PAYLOAD_TOO_LARGE", 413)
                         return
-                    body = bytearray()
-                    while True:
-                        message = await receive()
-                        if message["type"] == "http.disconnect":
-                            return
-                        body.extend(message.get("body", b""))
-                        if len(body) > MAX_BODY:
-                            await deny("PAYLOAD_TOO_LARGE", 413)
-                            return
-                        if not message.get("more_body", False):
-                            break
-                    pending = True
+                    if not message.get("more_body", False):
+                        break
+                pending = True
 
-                    async def buffered() -> Message:
-                        nonlocal pending
-                        if pending:
-                            pending = False
-                            return {
-                                "type": "http.request",
-                                "body": bytes(body),
-                                "more_body": False,
-                            }
-                        return await receive()
+                async def buffered() -> Message:
+                    nonlocal pending
+                    if pending:
+                        pending = False
+                        return {
+                            "type": "http.request",
+                            "body": bytes(body),
+                            "more_body": False,
+                        }
+                    return await receive()
 
-                    await self.app(scope, buffered, record)
-                else:
-                    await self.app(scope, receive, record)
+                await self.app(scope, buffered, record)
+            else:
+                await self.app(scope, receive, record)
         except Exception as exc:
             error_type = type(exc).__name__
+            error_code_var.set("TEMPORARY_FAILURE")
             if not response_started:
                 await JSONResponse(
                     {
@@ -155,10 +137,10 @@ class Boundary:
                 label,
                 status,
                 (perf_counter() - start) * 1000,
-                trace_id,
                 error_type,
             )
             request_id.reset(token)
             db_duration_ms_var.reset(db_token)
             serialization_duration_ms_var.reset(ser_token)
             mcp_tool_var.reset(tool_token)
+            error_code_var.reset(code_token)

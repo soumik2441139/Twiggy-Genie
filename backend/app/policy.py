@@ -7,6 +7,7 @@ from app.models import Dish, Restaurant, User
 from app.schemas import (
     NAMED_SPICE_LEVELS,
     RECOGNIZED_ALLERGENS,
+    UNSPECIFIED_EVAL_BUDGET_MINOR,
     Constraints,
     allergens_key,
     minor,
@@ -110,9 +111,14 @@ def dish_policy(
 
 
 def budget_limit(user: User, constraints: Constraints) -> int:
+    profile_cap = (
+        MAX_TRANSACTION_MINOR
+        if user.evaluation and user.budget_minor == UNSPECIFIED_EVAL_BUDGET_MINOR
+        else user.budget_minor
+    )
     if constraints.max_budget is None:
-        return user.budget_minor
-    return min(user.budget_minor, minor(constraints.max_budget))
+        return profile_cap
+    return min(profile_cap, minor(constraints.max_budget))
 
 
 def price_policy(user: User, total: int, constraints: Constraints) -> None:

@@ -5,7 +5,7 @@ from sqlalchemy import delete, func, literal, or_, select
 
 from app.config import Settings
 from app.db import Database, utcnow
-from app.models import AuthSession, RateBucket, User
+from app.models import AuthSession, GenieSession, GroupOrder, RateBucket, User
 
 
 def main() -> None:
@@ -41,6 +41,23 @@ def main() -> None:
         "rate_limits": (
             RateBucket,
             (RateBucket.minute < int((now - timedelta(days=1)).timestamp()) // 60,),
+        ),
+        "genie_sessions": (
+            GenieSession,
+            (
+                GenieSession.expires_at < now,
+                or_(
+                    GenieSession.lease_owner.is_(None),
+                    GenieSession.lease_expires_at <= now,
+                ),
+            ),
+        ),
+        "group_orders": (
+            GroupOrder,
+            (
+                GroupOrder.status.in_(("OPEN", "EXPIRED", "CANCELLED")),
+                GroupOrder.invite_expires_at < now - timedelta(days=1),
+            ),
         ),
     }
     try:

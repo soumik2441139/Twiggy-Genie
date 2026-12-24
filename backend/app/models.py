@@ -70,6 +70,100 @@ class AuthSession(Base):
     revoked_at: Mapped[datetime | None]
 
 
+class GenieSession(Base):
+    __tablename__ = "genie_sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "state_version >= 1 AND schema_version >= 1 AND profile_version >= 1",
+            name="genie_session_versions",
+        ),
+        CheckConstraint(
+            "pg_column_size(state_json) <= 131072",
+            name="genie_session_state_size",
+        ),
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    state_json: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    state_version: Mapped[int] = mapped_column(Integer, default=1)
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    profile_version: Mapped[int] = mapped_column(Integer, default=1)
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+
+
+class GroupOrder(Base):
+    __tablename__ = "group_orders"
+    __table_args__ = (
+        CheckConstraint("version >= 1", name="group_order_version"),
+        CheckConstraint(
+            "budget_minor IS NULL OR budget_minor >= 0", name="group_order_budget"
+        ),
+        CheckConstraint(
+            "status IN ('OPEN','LOCKED','ORDERED','CANCELLED','EXPIRED')",
+            name="group_order_status",
+        ),
+        Index("ix_group_orders_host_created", "host_user_id", "created_at"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    host_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    restaurant_id: Mapped[str | None] = mapped_column(
+        String(80), ForeignKey("restaurants.id")
+    )
+    invite_digest: Mapped[str] = mapped_column(String(64), unique=True)
+    invite_expires_at: Mapped[datetime] = mapped_column(index=True)
+    invite_revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    budget_minor: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="OPEN")
+    confirmation_digest: Mapped[str | None] = mapped_column(String(64))
+    order_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("orders.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class GroupOrderMember(Base):
+    __tablename__ = "group_order_members"
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    )
+    display_label: Mapped[str] = mapped_column(String(64))
+    joined_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class GroupOrderItem(Base):
+    __tablename__ = "group_order_items"
+    __table_args__ = (
+        CheckConstraint("quantity BETWEEN 1 AND 20", name="group_item_quantity"),
+        UniqueConstraint("group_id", "user_id", "dish_id", name="uq_group_member_dish"),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    dish_id: Mapped[str] = mapped_column(String(80), ForeignKey("dishes.id"))
+    quantity: Mapped[int] = mapped_column(Integer)
+    added_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class RateBucket(Base):
     __tablename__ = "rate_buckets"
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
