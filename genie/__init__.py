@@ -11,10 +11,10 @@ from genie.config import (
 from genie.orchestrator import (
     GenieOrchestrator,
     SessionMemory,
-    classify_checkout_confirmation,
+    evaluate_confirmation_turn,
 )
 from genie.providers import BedrockConverseAdapter, MockAdapter, bedrock_text_adapters
-from genie.router import ModelRouter, RouteDecision
+from genie.router import can_fallback_to_secondary, select_model_role
 from genie.schemas import (
     AgentReply,
     AgentState,
@@ -26,6 +26,7 @@ from genie.schemas import (
     ProviderKind,
     ProviderResponse,
     ProviderStreamChunk,
+    SessionConstraints,
     TokenUsage,
     ToolCall,
     ToolResult,
@@ -47,13 +48,12 @@ __all__ = [
     "Message",
     "MockAdapter",
     "ModelRole",
-    "ModelRouter",
     "PendingPreviewBinding",
     "ProviderError",
     "ProviderKind",
     "ProviderResponse",
     "ProviderStreamChunk",
-    "RouteDecision",
+    "SessionConstraints",
     "SessionMemory",
     "TokenUsage",
     "ToolCall",
@@ -61,6 +61,8 @@ __all__ = [
     "ToolSpec",
     "TurnTrace",
     "bedrock_text_adapters",
-    "classify_checkout_confirmation",
+    "can_fallback_to_secondary",
     "create_genie_app",
+    "evaluate_confirmation_turn",
+    "select_model_role",
 ]

@@ -2,7 +2,7 @@
 
 Uses official google-genai (>= 3.7.0) with api_version='v1beta' and gemini-live-1.
 Never exposes GEMINI_API_KEY to browser clients and never mints fake ephemeral tokens.
-All food-ordering actions route strictly through GenieOrchestrator -> GenieMCPClient (/mcp).
+Background or incomplete/interrupted speech is dropped before invoking LLM or MCP tools.
 """
 
 import asyncio
@@ -16,10 +16,10 @@ from genie.config import GenieSettings, VoiceModelId, validate_voice_model
 from genie.orchestrator import (
     GenieOrchestrator,
     SessionMemory,
-    classify_checkout_confirmation,
+    evaluate_confirmation_turn,
 )
 from genie.resilience import sanitize_untrusted_text
-from genie.schemas import AgentReply, Schema
+from genie.schemas import AgentReply, ModelRole, Schema, TurnTrace
 
 VoiceLifecycleState = Literal[
     "idle",
@@ -133,8 +133,7 @@ async def create_live_interaction_token(
 ) -> LiveInteractionCredentials:
     """Mint a real Gemini Live Interactions v1beta ephemeral auth_token server-side.
 
-    Only supported for gemini-live-1 (Live Interactions API). Fails closed if credentials
-    or google-genai are missing — never returns a placeholder token.
+    Fails closed if credentials or google-genai are missing — never returns a placeholder token.
     """
     cfg = config or VoiceSessionConfig(model_id=settings.gemini_live_primary_model)
     cfg.validate_model()
@@ -168,7 +167,7 @@ async def create_live_interaction_token(
 
 
 class VoiceGateway:
-    """Routes finalized voice transcripts through GenieOrchestrator with strict HITL safety."""
+    """Routes finalized user speech through GenieOrchestrator with strict HITL safety."""
 
     def __init__(self, orchestrator: GenieOrchestrator) -> None:
         self.orchestrator = orchestrator
@@ -179,34 +178,47 @@ class VoiceGateway:
         transcript: str,
         *,
         is_background_speech: bool = False,
+        is_final: bool = True,
     ) -> AgentReply:
-        """Process a finalized user speech turn via the shared Genie orchestration boundary."""
+        """Process a finalized user speech turn; drop background or incomplete speech immediately."""
         session.last_activity_at = datetime.now(UTC)
         if session.is_expired():
             session.state = "closed"
             raise RuntimeError("Voice session expired due to idle or duration limit.")
 
+        if is_background_speech or not is_final:
+            # Never append to SessionMemory, invoke the LLM, call MCP tools, or mutate confirmation.
+            reason = (
+                "ignored_background_speech"
+                if is_background_speech
+                else "ignored_incomplete_transcript"
+            )
+            session.state = "listening"
+            return AgentReply(
+                text="",
+                state=session.memory.state,
+                pending_confirmation_id=session.memory.pending_confirmation_id,
+                requires_high_value_approval=session.memory.requires_high_value_approval,
+                cart=session.memory.last_cart,
+                ignored=True,
+                trace=TurnTrace(
+                    route_role=ModelRole.PRIMARY,
+                    route_reason=reason,
+                    states=[session.memory.state],
+                ),
+            )
+
         clean = sanitize_untrusted_text(transcript, max_chars=800)
         awaiting = session.memory.pending_confirmation_id is not None
-        signal = classify_checkout_confirmation(
+        signal = evaluate_confirmation_turn(
             clean, awaiting_confirmation=awaiting, channel="voice"
         )
 
         approved_cid: str | None = None
-        if is_background_speech:
-            # Background speech can NEVER authorize checkout or mutate confirmation state.
-            session.state = "listening"
-            return await self.orchestrator.handle_turn(
-                clean,
-                session.memory,
-                approved_confirmation_id=None,
-                channel="voice",
-            )
-
         if signal == "cancel_or_modify":
             session.memory.clear_pending_preview()
         elif (
-            signal == "explicit_confirm"
+            signal == "confirm"
             and session.state != "interrupted"
             and session.memory.pending_confirmation_id is not None
         ):

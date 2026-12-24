@@ -74,6 +74,37 @@ class ProviderError(Exception):
             self.allow_fallback = allow_fallback
 
 
+class SessionConstraints(Schema):
+    """Structured conversational constraints captured from LLM tool arguments.
+
+    Persisted into backend carts.constraints on add_to_cart so multi-turn edits
+    cannot silently drop conversational restrictions.
+    """
+
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
+    allergens: list[str] = Field(default_factory=list)
+    max_budget: float | None = Field(default=None, ge=0)
+    max_eta_minutes: int | None = Field(default=None, ge=1, le=360)
+    spice: Literal["mild", "medium", "hot"] | None = None
+    max_spice_level: int | None = Field(default=None, ge=0, le=5)
+
+    def to_mcp_constraints(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.diet is not None:
+            out["diet"] = self.diet
+        if self.allergens:
+            out["allergens"] = list(self.allergens)
+        if self.max_budget is not None:
+            out["max_budget"] = self.max_budget
+        if self.max_eta_minutes is not None:
+            out["max_eta_minutes"] = self.max_eta_minutes
+        if self.spice is not None:
+            out["spice"] = self.spice
+        if self.max_spice_level is not None:
+            out["max_spice_level"] = self.max_spice_level
+        return out
+
+
 class ToolSpec(Schema):
     name: str
     description: str
@@ -85,8 +116,6 @@ class ToolCall(Schema):
     call_id: str
     name: str
     arguments: dict[str, Any] = Field(default_factory=dict)
-    origin_provider: ProviderKind | None = None
-    continuation_meta: dict[str, Any] = Field(default_factory=dict)
 
 
 class ToolResult(Schema):
@@ -101,7 +130,6 @@ class Message(Schema):
     text: str = ""
     tool_calls: list[ToolCall] = Field(default_factory=list)
     tool_results: list[ToolResult] = Field(default_factory=list)
-    origin_provider: ProviderKind | None = None
 
 
 class TokenUsage(Schema):
@@ -204,6 +232,7 @@ class AgentReply(Schema):
     requires_high_value_approval: bool = False
     placed_order_id: str | None = None
     cart: dict[str, Any] | None = None
+    ignored: bool = False
     trace: TurnTrace
 
 
