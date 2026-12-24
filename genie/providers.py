@@ -1,20 +1,24 @@
-"""Amazon Bedrock ConverseStream adapter for Amazon Nova 2 Lite and Claude Haiku 4.5.
+"""Model adapters for Amazon Bedrock (Nova 2 Lite primary, optional Haiku rollback)
+and Google Gemini Developer API (Gemini 4 Neon secondary).
 
 Single canonical streaming path (generate_stream); production never substitutes MockAdapter.
 """
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import json
 import threading
 from collections.abc import AsyncIterator
 from time import perf_counter
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from uuid import uuid4
 
 from genie.config import (
     BEDROCK_PRIMARY_MODEL,
     BEDROCK_SECONDARY_MODEL,
+    GEMINI_SECONDARY_MODEL,
     validate_text_model,
 )
 from genie.schemas import (
@@ -30,6 +34,9 @@ from genie.schemas import (
     ToolCall,
     ToolSpec,
 )
+
+if TYPE_CHECKING:
+    from genie.config import GenieSettings
 
 
 class ModelAdapter(Protocol):
@@ -357,6 +364,471 @@ class BedrockConverseAdapter:
         yield ProviderStreamChunk(kind="complete", response=final)
 
 
+def _classify_gemini_exception(
+    exc: Exception, *, provider: ProviderKind, model_id: str
+) -> ProviderError:
+    """Map Gemini Developer API / SDK errors to typed ProviderError without leaking secrets."""
+    err_name = type(exc).__name__
+    msg_str = str(exc)
+    msg_lower = msg_str.lower()
+    raw_code = getattr(exc, "code", None)
+    status_code = raw_code if isinstance(raw_code, int) else None
+
+    if (
+        isinstance(exc, TimeoutError)
+        or status_code == 504
+        or "timeout" in err_name.lower()
+        or "deadline_exceeded" in msg_lower
+        or "timed out" in msg_lower
+    ):
+        return ProviderError(
+            ErrorKind.TIMEOUT,
+            f"Gemini request timed out ({err_name}).",
+            provider=provider,
+            model_id=model_id,
+            retryable=True,
+            allow_fallback=True,
+        )
+    if (
+        status_code == 429
+        or "resource_exhausted" in msg_lower
+        or "too many requests" in msg_lower
+        or "rate limit" in msg_lower
+        or "quota" in msg_lower
+    ):
+        return ProviderError(
+            ErrorKind.RATE_LIMIT,
+            f"Gemini rate limit or quota exceeded ({err_name}).",
+            provider=provider,
+            model_id=model_id,
+            retryable=True,
+            allow_fallback=True,
+        )
+    if (
+        status_code in (401, 403)
+        or "unauthenticated" in msg_lower
+        or "permission_denied" in msg_lower
+        or "api key" in msg_lower
+        or "api_key" in msg_lower
+    ):
+        return ProviderError(
+            ErrorKind.AUTH_ERROR,
+            f"Gemini authentication or permission error ({err_name}).",
+            provider=provider,
+            model_id=model_id,
+            retryable=False,
+            allow_fallback=False,
+        )
+    if status_code == 400 or "invalid_argument" in msg_lower:
+        return ProviderError(
+            ErrorKind.INVALID_OUTPUT,
+            f"Gemini request validation error ({err_name}).",
+            provider=provider,
+            model_id=model_id,
+            retryable=False,
+            allow_fallback=True,
+        )
+    return ProviderError(
+        ErrorKind.OUTAGE,
+        f"Gemini service error ({err_name}).",
+        provider=provider,
+        model_id=model_id,
+        retryable=True,
+        allow_fallback=True,
+    )
+
+
+def _decode_thought_signature(sig_b64: str | None) -> bytes | None:
+    if not sig_b64:
+        return None
+    try:
+        return base64.b64decode(sig_b64, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+
+
+class GeminiDeveloperAdapter:
+    """Direct Google Gemini Developer API streaming adapter (Gemini 4 Neon secondary).
+
+    Uses google-genai with automatic_function_calling disabled so every commerce tool
+    call executes strictly through Twiggy Genie's deterministic MCP orchestration.
+    """
+
+    def __init__(
+        self,
+        *,
+        model_id: str = GEMINI_SECONDARY_MODEL,
+        api_key: str,
+        thinking_level: str = "medium",
+        client: Any = None,
+        types_mod: Any = None,
+    ) -> None:
+        self.provider = ProviderKind.GEMINI
+        self.model_id = validate_text_model(model_id)
+        self._api_key = api_key.strip()
+        self.thinking_level = thinking_level.strip().lower() or "medium"
+        self._client: Any = client
+        self._types_mod: Any = types_mod
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            if not self._api_key:
+                raise ProviderError(
+                    ErrorKind.AUTH_ERROR,
+                    "GEMINI_API_KEY is required for Gemini Developer API inference.",
+                    provider=self.provider,
+                    model_id=self.model_id,
+                    retryable=False,
+                    allow_fallback=False,
+                )
+            try:
+                from google import genai  # type: ignore[import-untyped,import-not-found]
+            except ImportError as exc:
+                raise ProviderError(
+                    ErrorKind.AUTH_ERROR,
+                    "google-genai is required for Gemini Developer API inference.",
+                    provider=self.provider,
+                    model_id=self.model_id,
+                    retryable=False,
+                    allow_fallback=False,
+                ) from exc
+            self._client = genai.Client(api_key=self._api_key)
+        return self._client
+
+    def _build_gemini_contents(
+        self, messages: list[Message], types_mod: Any
+    ) -> list[Any]:
+        """Translate canonical Message history into Gemini Content objects.
+
+        - Preserves native function_call/function_response + thought_signature for
+          Gemini-originated tool calls (never fabricates missing thought signatures).
+        - Converts non-Gemini (e.g. Bedrock) tool-call/result pairs into a compact
+          validated canonical checkpoint so cross-provider fallback never fails
+          signature validation and never replays completed mutations.
+        """
+        contents: list[Any] = []
+        call_id_to_name: dict[str, str] = {}
+        i = 0
+        while i < len(messages):
+            msg = messages[i]
+            if msg.role == "user":
+                if msg.text:
+                    contents.append(
+                        types_mod.Content(
+                            role="user", parts=[types_mod.Part(text=msg.text)]
+                        )
+                    )
+                i += 1
+                continue
+
+            if msg.role == "assistant":
+                if msg.tool_calls:
+                    has_all_signatures = all(
+                        _decode_thought_signature(tc.thought_signature) is not None
+                        for tc in msg.tool_calls
+                    )
+                    if has_all_signatures:
+                        parts: list[Any] = []
+                        if msg.text:
+                            parts.append(types_mod.Part(text=msg.text))
+                        for tc in msg.tool_calls:
+                            call_id_to_name[tc.call_id] = tc.name
+                            sig_bytes = _decode_thought_signature(tc.thought_signature)
+                            parts.append(
+                                types_mod.Part(
+                                    function_call=types_mod.FunctionCall(
+                                        id=tc.call_id,
+                                        name=tc.name,
+                                        args=dict(tc.arguments),
+                                    ),
+                                    thought_signature=sig_bytes,
+                                )
+                            )
+                        contents.append(types_mod.Content(role="model", parts=parts))
+                        i += 1
+                        continue
+
+                    # Cross-provider checkpoint: previous tool calls came from another
+                    # provider without Gemini thought signatures. Summarize completed
+                    # tool calls and results without fabricating signatures or replaying.
+                    summary_lines: list[str] = []
+                    if msg.text:
+                        summary_lines.append(msg.text)
+                    call_briefs = [
+                        f"{tc.name}({json.dumps(tc.arguments, separators=(',', ':'))})"
+                        for tc in msg.tool_calls
+                    ]
+                    summary_lines.append(
+                        "Prior completed tool calls (already executed; do not replay): "
+                        + "; ".join(call_briefs)
+                    )
+                    contents.append(
+                        types_mod.Content(
+                            role="model",
+                            parts=[types_mod.Part(text="\n".join(summary_lines))],
+                        )
+                    )
+                    if i + 1 < len(messages) and messages[i + 1].role == "tool":
+                        next_msg = messages[i + 1]
+                        res_lines = [
+                            f"- {tr.name} ({'error' if tr.is_error else 'ok'}): "
+                            f"{json.dumps(tr.payload, separators=(',', ':'))}"
+                            for tr in next_msg.tool_results
+                        ]
+                        contents.append(
+                            types_mod.Content(
+                                role="user",
+                                parts=[
+                                    types_mod.Part(
+                                        text="Authoritative results from those already-completed tool calls:\n"
+                                        + "\n".join(res_lines)
+                                    )
+                                ],
+                            )
+                        )
+                        i += 2
+                        continue
+                    i += 1
+                    continue
+
+                if msg.text:
+                    contents.append(
+                        types_mod.Content(
+                            role="model", parts=[types_mod.Part(text=msg.text)]
+                        )
+                    )
+                i += 1
+                continue
+
+            if msg.role == "tool":
+                resp_parts: list[Any] = []
+                for tr in msg.tool_results:
+                    fn_name = tr.name or call_id_to_name.get(tr.call_id, "tool")
+                    resp_payload = (
+                        {"error": tr.payload} if tr.is_error else dict(tr.payload)
+                    )
+                    resp_parts.append(
+                        types_mod.Part(
+                            function_response=types_mod.FunctionResponse(
+                                id=tr.call_id,
+                                name=fn_name,
+                                response=resp_payload,
+                            )
+                        )
+                    )
+                if resp_parts:
+                    contents.append(types_mod.Content(role="user", parts=resp_parts))
+                i += 1
+                continue
+
+            i += 1
+
+        return contents
+
+    def _build_generate_config(
+        self,
+        *,
+        system_prompt: str,
+        tools: list[ToolSpec],
+        config: GenerationConfig,
+        types_mod: Any,
+    ) -> Any:
+        tool_objs: list[Any] | None = None
+        if tools:
+            decls = [
+                types_mod.FunctionDeclaration(
+                    name=t.name,
+                    description=t.description,
+                    parameters_json_schema=t.input_schema,
+                )
+                for t in tools
+            ]
+            tool_objs = [types_mod.Tool(function_declarations=decls)]
+
+        return types_mod.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=config.temperature,
+            max_output_tokens=config.max_output_tokens,
+            tools=tool_objs,
+            automatic_function_calling=types_mod.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+            thinking_config=types_mod.ThinkingConfig(
+                thinking_level=self.thinking_level.upper(),
+                include_thoughts=False,
+            ),
+        )
+
+    async def generate_stream(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        config: GenerationConfig,
+    ) -> AsyncIterator[ProviderStreamChunk]:
+        """Stream genuine incremental deltas via Gemini Developer API."""
+        t0 = perf_counter()
+        types_mod = self._types_mod
+        if types_mod is None:
+            try:
+                from google.genai import (  # type: ignore[import-untyped,import-not-found]
+                    types as _genai_types,
+                )
+
+                types_mod = _genai_types
+            except ImportError as exc:
+                raise ProviderError(
+                    ErrorKind.AUTH_ERROR,
+                    "google-genai is required for Gemini Developer API inference.",
+                    provider=self.provider,
+                    model_id=self.model_id,
+                    retryable=False,
+                    allow_fallback=False,
+                ) from exc
+
+        contents = self._build_gemini_contents(messages, types_mod)
+        gen_config = self._build_generate_config(
+            system_prompt=system_prompt,
+            tools=tools,
+            config=config,
+            types_mod=types_mod,
+        )
+        client = self._get_client()
+
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
+        cancel_flag = threading.Event()
+        stream_ref: list[Any] = []
+
+        def _worker() -> None:
+            try:
+                stream = client.models.generate_content_stream(
+                    model=self.model_id,
+                    contents=contents,
+                    config=gen_config,
+                )
+                stream_ref.append(stream)
+                for chunk in stream:
+                    if cancel_flag.is_set():
+                        break
+                    loop.call_soon_threadsafe(queue.put_nowait, ("chunk", chunk))
+                loop.call_soon_threadsafe(queue.put_nowait, ("done", None))
+            except Exception as exc:  # noqa: BLE001
+                loop.call_soon_threadsafe(queue.put_nowait, ("error", exc))
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+        texts: list[str] = []
+        calls: list[ToolCall] = []
+        finish_reason = "end_turn"
+        usage = TokenUsage()
+        deadline = t0 + config.timeout_seconds
+
+        try:
+            while True:
+                remaining = deadline - perf_counter()
+                if remaining <= 0:
+                    raise TimeoutError("Gemini generate_content_stream timed out.")
+                kind, payload = await asyncio.wait_for(queue.get(), timeout=remaining)
+                if kind == "error":
+                    if isinstance(payload, ProviderError):
+                        raise payload
+                    raise _classify_gemini_exception(
+                        payload, provider=self.provider, model_id=self.model_id
+                    )
+                if kind == "done":
+                    break
+
+                candidates = getattr(payload, "candidates", None) or []
+                for cand in candidates:
+                    fr = getattr(cand, "finish_reason", None)
+                    if fr is not None:
+                        finish_reason = str(getattr(fr, "value", fr)).lower()
+                    content = getattr(cand, "content", None)
+                    parts = getattr(content, "parts", None) or []
+                    for part in parts:
+                        # Never expose private model reasoning text to users or logs.
+                        if getattr(part, "thought", False):
+                            continue
+                        fc = getattr(part, "function_call", None)
+                        if fc is not None:
+                            fn_name = str(getattr(fc, "name", "") or "")
+                            call_id = str(
+                                getattr(fc, "id", None)
+                                or f"gemini_call_{uuid4().hex[:12]}"
+                            )
+                            raw_args = getattr(fc, "args", None) or {}
+                            if not isinstance(raw_args, dict):
+                                raise ProviderError(
+                                    ErrorKind.INVALID_OUTPUT,
+                                    "Malformed function call arguments from Gemini stream.",
+                                    provider=self.provider,
+                                    model_id=self.model_id,
+                                    allow_fallback=True,
+                                )
+                            raw_sig = getattr(part, "thought_signature", None)
+                            sig_b64: str | None = None
+                            if isinstance(raw_sig, (bytes, bytearray)) and raw_sig:
+                                sig_b64 = base64.b64encode(bytes(raw_sig)).decode(
+                                    "ascii"
+                                )
+                            elif isinstance(raw_sig, str) and raw_sig:
+                                sig_b64 = raw_sig
+                            calls.append(
+                                ToolCall(
+                                    call_id=call_id,
+                                    name=fn_name,
+                                    arguments=dict(raw_args),
+                                    thought_signature=sig_b64,
+                                )
+                            )
+                            continue
+                        part_text = getattr(part, "text", None)
+                        if part_text:
+                            piece = str(part_text)
+                            texts.append(piece)
+                            yield ProviderStreamChunk(
+                                kind="text_delta", text_delta=piece
+                            )
+
+                um = getattr(payload, "usage_metadata", None)
+                if um is not None:
+                    cached = int(getattr(um, "cached_content_token_count", None) or 0)
+                    prompt_total = int(getattr(um, "prompt_token_count", None) or 0)
+                    out_tokens = int(getattr(um, "candidates_token_count", None) or 0)
+                    think_tokens = int(getattr(um, "thoughts_token_count", None) or 0)
+                    usage = TokenUsage(
+                        input_tokens=max(0, prompt_total - cached),
+                        output_tokens=out_tokens,
+                        thinking_tokens=think_tokens,
+                        cache_read_tokens=cached,
+                    )
+        except TimeoutError as exc:
+            cancel_flag.set()
+            raise _classify_gemini_exception(
+                exc, provider=self.provider, model_id=self.model_id
+            ) from None
+        finally:
+            cancel_flag.set()
+            for s in stream_ref:
+                close_fn = getattr(s, "close", None)
+                if callable(close_fn):
+                    with contextlib.suppress(Exception):
+                        close_fn()
+
+        final = ProviderResponse(
+            provider=self.provider,
+            model_id=self.model_id,
+            text="".join(texts),
+            tool_calls=calls,
+            usage=usage,
+            finish_reason=finish_reason,
+            latency_ms=round((perf_counter() - t0) * 1000, 2),
+        )
+        yield ProviderStreamChunk(kind="complete", response=final)
+
+
 class MockAdapter:
     """Offline-only deterministic test double. Never used automatically in production."""
 
@@ -410,7 +882,7 @@ def bedrock_text_adapters(
     primary_model_id: str = BEDROCK_PRIMARY_MODEL,
     secondary_model_id: str = BEDROCK_SECONDARY_MODEL,
 ) -> dict[ModelRole, ModelAdapter]:
-    """Build production Amazon Bedrock text adapters (never substitutes MockAdapter)."""
+    """Build Amazon Bedrock primary + rollback secondary text adapters."""
     return {
         ModelRole.PRIMARY: BedrockConverseAdapter(
             model_id=primary_model_id, region=region
@@ -419,3 +891,34 @@ def bedrock_text_adapters(
             model_id=secondary_model_id, region=region
         ),
     }
+
+
+def build_text_adapters(settings: "GenieSettings") -> dict[ModelRole, ModelAdapter]:
+    """Build production text adapters from settings (Nova primary + Gemini Neon secondary).
+
+    Never substitutes MockAdapter. When Gemini secondary is disabled or unconfigured,
+    omits ModelRole.SECONDARY so Nova continues operating without auto-routing to Haiku.
+    """
+    adapters: dict[ModelRole, ModelAdapter] = {
+        ModelRole.PRIMARY: BedrockConverseAdapter(
+            model_id=settings.bedrock_primary_model,
+            region=settings.bedrock_region,
+        )
+    }
+    if settings.genie_secondary_provider == "gemini":
+        if (
+            settings.is_gemini_secondary_configured
+            and settings.gemini_api_key is not None
+        ):
+            adapters[ModelRole.SECONDARY] = GeminiDeveloperAdapter(
+                model_id=settings.gemini_secondary_model,
+                api_key=settings.gemini_api_key.get_secret_value(),
+                thinking_level=settings.gemini_secondary_thinking_level,
+            )
+    elif settings.genie_secondary_provider == "bedrock":
+        # Explicit manual rollback option only; never activated automatically.
+        adapters[ModelRole.SECONDARY] = BedrockConverseAdapter(
+            model_id=settings.bedrock_secondary_model,
+            region=settings.bedrock_region,
+        )
+    return adapters
