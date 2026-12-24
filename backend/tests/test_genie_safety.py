@@ -526,3 +526,60 @@ def test_high_value_two_stage_confirmation_ignores_model_flag():
         ]
 
     asyncio.run(run())
+
+
+def test_genie_cors_rejects_wildcard_and_allows_explicit_origin() -> None:
+    """Genie gateway CORS must reject '*' and allow explicit local origins + Last-Event-ID."""
+    import pytest
+    from fastapi.testclient import TestClient
+    from genie.api import create_genie_app
+    from genie.config import GenieSettings
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        GenieSettings(allowed_origins=["*"])
+
+    app = create_genie_app(
+        GenieSettings(allowed_origins=["http://localhost:5173"]),
+        adapters={ModelRole.PRIMARY: MockAdapter()},
+    )
+    client = TestClient(app)
+    res = client.options(
+        "/api/genie/chat/stream",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Authorization, Content-Type, Last-Event-ID",
+        },
+    )
+    assert res.status_code == 200
+    assert res.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    assert res.headers.get("access-control-allow-credentials") is None
+
+    blocked = client.options(
+        "/api/genie/chat/stream",
+        headers={
+            "Origin": "https://untrusted.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert blocked.headers.get("access-control-allow-origin") is None
+
+
+def test_openapi_exposes_bounded_authenticated_orders_list() -> None:
+    """GET /api/orders must exist in OpenAPI with bounded limit/offset and bearer auth."""
+    import json
+    from pathlib import Path
+
+    spec = json.loads(
+        (Path(__file__).resolve().parents[2] / "contracts" / "openapi.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    orders_get = spec["paths"]["/api/orders"]["get"]
+    params = {p["name"]: p["schema"] for p in orders_get["parameters"]}
+    assert params["limit"]["minimum"] == 1
+    assert params["limit"]["maximum"] == 50
+    assert params["offset"]["minimum"] == 0
+    assert params["offset"]["maximum"] == 1000
+    assert orders_get.get("security") == [{"HTTPBearer": []}]

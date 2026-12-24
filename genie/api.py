@@ -17,6 +17,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
@@ -200,6 +201,14 @@ def create_genie_app(
         title="Twiggy Genie Agent Gateway", version="0.1.0", lifespan=lifespan
     )
     app.state.runtime = runtime
+    if runtime.settings.allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=runtime.settings.allowed_origins,
+            allow_credentials=False,
+            allow_methods=["GET", "POST"],
+            allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
+        )
 
     def require_bearer(
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],

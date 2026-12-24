@@ -132,6 +132,14 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         orders.approve(user, data)
         return Response(status_code=204)
 
+    @router.get("/orders")
+    def list_orders(
+        user: CurrentUser,
+        limit: Annotated[int, Query(ge=1, le=50)] = 20,
+        offset: Annotated[int, Query(ge=0, le=1000)] = 0,
+    ) -> list[OrderView]:
+        return orders.list_orders(user, limit=limit, offset=offset)
+
     @router.post("/orders")
     def place(command: Placement, user: CurrentUser) -> OrderView:
         return orders.place(user, command)

@@ -61,6 +61,17 @@ class GenieSettings(BaseSettings):
     max_steps: int = Field(default=6, ge=1, le=12)
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
     turn_deadline_seconds: float = Field(default=25.0, gt=1.0, le=120.0)
+    allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    @field_validator("allowed_origins")
+    @classmethod
+    def check_allowed_origins(cls, values: list[str]) -> list[str]:
+        cleaned = [v.strip().rstrip("/") for v in values if v and v.strip()]
+        if any(v == "*" for v in cleaned):
+            raise ValueError("Wildcard '*' CORS origin is not permitted.")
+        return cleaned
 
     @field_validator("bedrock_primary_model", "bedrock_secondary_model")
     @classmethod
