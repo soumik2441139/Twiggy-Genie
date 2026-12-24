@@ -99,7 +99,7 @@ uv run --locked pytest
 | **Bonus: Hinglish** | Implemented locally | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 + deterministic checkout guard |
 | **Bonus: Voice** | Partial (backend ready locally) | Gemini Live `v1beta` (`gemini-live-1`) token minting & HITL transcript gateway ready; browser mic/playback awaits separate approval |
 | **Bonus: Contextual recs** | Implemented locally | Open-Meteo + local time grounded strictly via MCP `search_restaurants` |
-| **Bonus: Group ordering** | Partial (domain ready locally) | MCP-verified pricing & host-only checkout ready; PostgreSQL migration `0004` awaits owner approval |
+| **Bonus: Group ordering** | Implemented locally (awaiting migration & deployment) | PostgreSQL migration `0005_group_orders.py`, transactional `Groups` service (`POST /api/groups/*`), atomic host checkout, Genie group context, and `GroupOrderDrawer` UI |
 
 ## Local Frontend Setup (`frontend/`)
 
