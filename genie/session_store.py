@@ -210,6 +210,10 @@ class SessionStore(Protocol):
 
     async def release_lease(self, lease: SessionLease) -> None: ...
 
+    async def read_messages(
+        self, *, user_id: str, profile_version: int
+    ) -> list[dict[str, str]]: ...
+
     async def cleanup_expired(self) -> int: ...
 
 
@@ -352,6 +356,22 @@ class InMemorySessionStore:
             for uid in expired:
                 self._rows.pop(uid, None)
             return len(expired)
+
+    async def read_messages(
+        self, *, user_id: str, profile_version: int
+    ) -> list[dict[str, str]]:
+        async with self._lock:
+            row = self._rows.get(user_id)
+            if row is None or row["expires_at"] <= datetime.now(UTC):
+                return []
+            mem, _, _, _ = deserialize_session_memory(
+                row["state_json"], user_id=user_id, profile_version=profile_version
+            )
+            return [
+                {"role": m.role, "text": m.text}
+                for m in mem.messages
+                if m.role in ("user", "assistant") and m.text.strip()
+            ]
 
 
 class PostgresSessionStore:
@@ -655,3 +675,39 @@ class PostgresSessionStore:
 
     async def cleanup_expired(self) -> int:
         return await asyncio.to_thread(self._cleanup_sync)
+
+    def _read_messages_sync(
+        self, user_id: str, profile_version: int
+    ) -> list[dict[str, str]]:
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT state_json
+                    FROM genie_sessions
+                    WHERE user_id = %s
+                      AND expires_at > NOW()
+                    """,
+                    (user_id,),
+                )
+                row = cur.fetchone()
+                conn.commit()
+        except Exception:
+            return []
+        if row is None or not row[0]:
+            return []
+        mem, _, _, _ = deserialize_session_memory(
+            row[0], user_id=user_id, profile_version=profile_version
+        )
+        return [
+            {"role": m.role, "text": m.text}
+            for m in mem.messages
+            if m.role in ("user", "assistant") and m.text.strip()
+        ]
+
+    async def read_messages(
+        self, *, user_id: str, profile_version: int
+    ) -> list[dict[str, str]]:
+        return await asyncio.to_thread(
+            self._read_messages_sync, user_id, profile_version
+        )

@@ -413,7 +413,7 @@ def create_genie_app(
             and profile.get("longitude") is not None
             else None
         )
-        cart, prefs, ctx_opts = await asyncio.gather(
+        cart, prefs, ctx_opts, history = await asyncio.gather(
             mcp.read_cart(),
             _fetch_preferences(
                 runtime.settings.commerce_base_url, token, runtime.transport
@@ -424,12 +424,17 @@ def create_genie_app(
                 weather_client=runtime.weather,
                 coords=coords,
             ),
+            runtime.session_store.read_messages(
+                user_id=str(profile["id"]),
+                profile_version=int(profile.get("version") or 1),
+            ),
         )
         return {
             "profile": profile,
             "cart": cart,
             "preferences": prefs,
             "contextual_options": ctx_opts.model_dump(mode="json"),
+            "messages": history,
             "voice_available": runtime.settings.is_voice_configured,
             "session_durable": runtime.session_store.is_durable,
         }

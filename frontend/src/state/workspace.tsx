@@ -164,6 +164,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setContextualOptions(ctxResult.value.contextual_options);
         setVoiceAvailable(Boolean(ctxResult.value.voice_available));
         setSessionDurable(Boolean(ctxResult.value.session_durable));
+        const restored = ctxResult.value.messages ?? [];
+        if (restored.length > 0) {
+          setMessages((prev) =>
+            prev.length > 0
+              ? prev
+              : restored.map((m, idx) => ({
+                  id: `restored_${idx}`,
+                  role: m.role,
+                  text: m.text,
+                  timestamp: "",
+                  tools: [],
+                }))
+          );
+        }
         setConnectionBanner(null);
       } else {
         // Fallback to direct commerce cart + preferences if Genie gateway is offline

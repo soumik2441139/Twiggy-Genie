@@ -217,6 +217,7 @@ export interface GenieContextResponse {
   cart: CartView | null;
   preferences: Preferences | null;
   contextual_options: ContextualOptions | null;
+  messages?: Array<{ role: "user" | "assistant"; text: string }>;
   voice_available?: boolean;
   session_durable?: boolean;
 }
