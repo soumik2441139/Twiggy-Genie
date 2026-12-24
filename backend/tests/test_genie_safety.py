@@ -1209,3 +1209,110 @@ def test_prompts_forbid_suggesting_allergen_or_diet_relaxation() -> None:
         assert "never suggest relaxing" in lower
         assert "allergen" in lower
         assert "budget" in lower
+
+
+def test_deterministic_guardrail_blocks_suggesting_allergen_relaxation() -> None:
+    """Even if an LLM suggests dropping a peanut/diet filter, code replaces the reply safely."""
+    from genie.orchestrator import (
+        GenieOrchestrator,
+        SessionMemory,
+        enforce_safe_constraint_reply,
+    )
+    from genie.providers import MockAdapter
+    from genie.schemas import (
+        ModelRole,
+        ProviderKind,
+        ProviderResponse,
+        ToolResult,
+        ToolSpec,
+        ToolTrace,
+    )
+
+    unsafe = (
+        "No matching restaurants found in Bengaluru. "
+        "You could try relaxing the peanut exclusion or removing the peanut filter."
+    )
+    safe = enforce_safe_constraint_reply(unsafe)
+    assert "peanut" not in safe.lower()
+    assert "higher budget" in safe.lower()
+
+    # Normal reply mentioning allergen protection must NOT be altered.
+    normal = "I filtered out all dishes containing peanuts and found 2 spicy curries."
+    assert enforce_safe_constraint_reply(normal) == normal
+
+    class _EmptySearchTools:
+        async def discover_tools(self) -> list[ToolSpec]:
+            return [
+                ToolSpec(
+                    name="search_restaurants",
+                    description="Search",
+                    input_schema={"type": "object", "properties": {}},
+                )
+            ]
+
+        async def call_tool(
+            self, name: str, arguments: dict[str, Any]
+        ) -> tuple[ToolResult, ToolTrace]:
+            return (
+                ToolResult(
+                    call_id="c1", name=name, payload={"data": {"restaurants": []}}
+                ),
+                ToolTrace(name=name, arguments=arguments, latency_ms=1.0),
+            )
+
+    orch = GenieOrchestrator(
+        adapters={
+            ModelRole.PRIMARY: MockAdapter(
+                provider=ProviderKind.BEDROCK,
+                responses=[
+                    ProviderResponse(
+                        provider=ProviderKind.BEDROCK,
+                        model_id="us.amazon.nova-2-lite-v1:0",
+                        text="No dishes matched. Try dropping the peanut allergy filter.",
+                    )
+                ],
+            )
+        },
+        tools=_EmptySearchTools(),
+    )
+    reply = asyncio.run(
+        orch.handle_turn(
+            "I have a peanut allergy, find spicy veg food",
+            SessionMemory(user_id="u_allergy", profile_version=1),
+            channel="voice",
+        )
+    )
+    assert "dropping" not in reply.text.lower()
+    assert "higher budget" in reply.text.lower()
+
+
+def test_voice_session_id_verifies_across_separate_lambda_instances() -> None:
+    """HMAC-signed voice_session_id minted by Lambda A must verify on Lambda B without shared memory."""
+    import pytest
+    from fastapi import HTTPException
+    from genie.api import GenieRuntime
+    from genie.config import GenieSettings
+    from genie.session_store import InMemorySessionStore
+    from pydantic import SecretStr
+
+    shared_cfg = GenieSettings(
+        database_url=SecretStr("postgresql://u:p@host/db"),
+        gemini_api_key=SecretStr("AIza-shared-secret"),
+    )
+    lambda_a = GenieRuntime(shared_cfg, session_store=InMemorySessionStore())
+    lambda_b = GenieRuntime(shared_cfg, session_store=InMemorySessionStore())
+
+    vsid = lambda_a.issue_voice_session_id("user_123")
+    assert len(vsid) <= 64
+    # Verifies cleanly on a completely separate runtime instance (cold start / scale-out).
+    lambda_b.verify_voice_session(vsid, "user_123")
+
+    # Cross-user reuse is rejected with 403.
+    with pytest.raises(HTTPException) as exc_403:
+        lambda_b.verify_voice_session(vsid, "other_user")
+    assert exc_403.value.status_code == 403
+
+    # Tampered token is rejected with 401.
+    with pytest.raises(HTTPException) as exc_401:
+        lambda_b.verify_voice_session(vsid[:-2] + "XX", "user_123")
+    assert exc_401.value.status_code == 401

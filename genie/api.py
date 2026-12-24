@@ -7,12 +7,15 @@ storage is never silently activated in production.
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from secrets import token_urlsafe
+from secrets import token_bytes, token_urlsafe
 from time import monotonic
 from typing import Annotated, Any
 from uuid import UUID
@@ -125,6 +128,39 @@ class GenieRuntime:
         )
         self._sessions: dict[str, _SessionEntry] = {}
         self._voice_bindings: dict[str, _VoiceSessionBinding] = {}
+        self._voice_hmac_key = self._derive_voice_signing_key()
+
+    def _derive_voice_signing_key(self) -> bytes:
+        parts: list[str] = []
+        if self.settings.database_url is not None:
+            v = self.settings.database_url.get_secret_value().strip()
+            if v:
+                parts.append(v)
+        if self.settings.gemini_api_key is not None:
+            v = self.settings.gemini_api_key.get_secret_value().strip()
+            if v:
+                parts.append(v)
+        if parts:
+            material = "|twiggy-genie-voice-v1|".join(parts).encode("utf-8")
+            return hashlib.sha256(material).digest()
+        return token_bytes(32)
+
+    def issue_voice_session_id(self, user_id: str, *, ttl_seconds: int = 1800) -> str:
+        """Mint a stateless HMAC-signed voice_session_id valid across all Lambda instances."""
+        exp = int(datetime.now(UTC).timestamp()) + max(60, ttl_seconds)
+        u12 = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:12]
+        nonce = token_urlsafe(6)
+        payload = f"{exp}.{u12}.{nonce}"
+        sig = (
+            base64.urlsafe_b64encode(
+                hmac.new(
+                    self._voice_hmac_key, payload.encode("ascii"), hashlib.sha256
+                ).digest()[:16]
+            )
+            .decode("ascii")
+            .rstrip("=")
+        )
+        return f"vs_{payload}.{sig}"
 
     def register_voice_session(
         self, voice_session_id: str, user_id: str, *, ttl_seconds: int = 1800
@@ -139,6 +175,38 @@ class GenieRuntime:
         )
 
     def verify_voice_session(self, voice_session_id: str, user_id: str) -> None:
+        if voice_session_id.startswith("vs_"):
+            body = voice_session_id[3:]
+            segments = body.split(".")
+            if len(segments) == 4 and segments[0].isdigit():
+                exp_s, u12, nonce, sig = segments
+                payload = f"{exp_s}.{u12}.{nonce}"
+                expected_sig = (
+                    base64.urlsafe_b64encode(
+                        hmac.new(
+                            self._voice_hmac_key,
+                            payload.encode("ascii"),
+                            hashlib.sha256,
+                        ).digest()[:16]
+                    )
+                    .decode("ascii")
+                    .rstrip("=")
+                )
+                if hmac.compare_digest(sig, expected_sig):
+                    if int(exp_s) <= int(datetime.now(UTC).timestamp()):
+                        raise HTTPException(
+                            status_code=401, detail="Voice session has expired."
+                        )
+                    expected_u12 = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[
+                        :12
+                    ]
+                    if not hmac.compare_digest(u12, expected_u12):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Voice session does not belong to the authenticated user.",
+                        )
+                    return
+
         binding = self._voice_bindings.get(voice_session_id)
         if binding is None:
             raise HTTPException(
@@ -558,7 +626,7 @@ def create_genie_app(
                 detail="Voice ordering is disabled until a final Gemini Live model is configured.",
             )
         assert runtime.settings.gemini_live_model is not None
-        vsid = f"vs_{token_urlsafe(12)}"
+        vsid = runtime.issue_voice_session_id(user_id)
         try:
             cfg = VoiceSessionConfig(model_id=runtime.settings.gemini_live_model)
             creds = await create_live_interaction_token(
@@ -566,7 +634,6 @@ def create_genie_app(
             )
         except VoiceConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
-        runtime.register_voice_session(vsid, user_id)
         return creds
 
     @app.post("/api/genie/voice/turn")

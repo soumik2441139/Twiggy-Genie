@@ -86,6 +86,30 @@ _TEXT_AFFIRMATIVE = re.compile(
     re.IGNORECASE,
 )
 
+# Deterministic guardrail: catches replies that suggest relaxing, dropping, removing,
+# or waiving an allergen or dietary/Jain safety restriction.
+_UNSAFE_RELAX_ADVICE = re.compile(
+    r"\b(?:relax(?:ing)?|remov(?:e|ing)|drop(?:ping)?|waiv(?:e|ing)|loos(?:en|ening)|"
+    r"lift(?:ing)?|disabl(?:e|ing)|skip(?:ping)?|ignor(?:e|ing)|without|adjust(?:ing)?|"
+    r"chang(?:e|ing)|broaden(?:ing)?|reconsider(?:ing)?)\b[^.!?\n]{0,80}"
+    r"\b(?:allerg(?:y|en|ens|ic)|peanut|peanuts|groundnut|nut|nuts|dairy|milk|egg|eggs|"
+    r"gluten|soy|shellfish|sesame|diet(?:ary)?|veg(?:etarian)?|jain)\b",
+    re.IGNORECASE,
+)
+
+_SAFE_NO_MATCH_FALLBACK = (
+    "I couldn't find any matching open dishes right now while keeping your dietary and "
+    "allergen restrictions strictly protected. Would you like to try a higher budget, "
+    "a different dish or cuisine, or check back during restaurant opening hours?"
+)
+
+
+def enforce_safe_constraint_reply(text: str) -> str:
+    """Block any LLM reply that suggests relaxing or removing allergen or dietary restrictions."""
+    if text and _UNSAFE_RELAX_ADVICE.search(text):
+        return _SAFE_NO_MATCH_FALLBACK
+    return text
+
 
 def evaluate_confirmation_turn(
     text: str,
@@ -654,7 +678,9 @@ class GenieOrchestrator:
                 )
                 break
 
-            clean_resp_text = redact_sensitive_text(resp.text)
+            clean_resp_text = enforce_safe_constraint_reply(
+                redact_sensitive_text(resp.text)
+            )
             memory.append(
                 Message(
                     role="assistant",
@@ -776,6 +802,17 @@ class GenieOrchestrator:
                     data = res.payload.get("data") or {}
                     if tc.name in {"search_restaurants", "get_menu"}:
                         memory.state = AgentState.DISCOVERING
+                        empty_results = (
+                            tc.name == "search_restaurants"
+                            and not (data.get("restaurants") or [])
+                        ) or (tc.name == "get_menu" and not (data.get("items") or []))
+                        if empty_results and isinstance(res.payload, dict):
+                            res.payload["safety_note"] = (
+                                "No open matches right now (restaurants may be closed at the current IST hour "
+                                "or outside the budget/dish filter). Keep all allergen and dietary/Jain "
+                                "restrictions strictly enforced; NEVER suggest relaxing or removing them — "
+                                "only suggest a higher budget, another dish/cuisine, or checking back during open hours."
+                            )
                         r_status = (data.get("restaurant_resolution") or {}).get(
                             "status"
                         )
