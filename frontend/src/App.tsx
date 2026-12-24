@@ -4,6 +4,7 @@ import { AuthView } from "./components/AuthView";
 import { CartPanel } from "./components/CartPanel";
 import { ChatPane } from "./components/ChatPane";
 import { ContextBanner } from "./components/ContextBanner";
+import { GroupOrderDrawer } from "./components/GroupOrderDrawer";
 import { OrdersDrawer } from "./components/OrdersDrawer";
 import { ProfileDrawer } from "./components/ProfileDrawer";
 import { TopHeader } from "./components/TopHeader";
@@ -11,8 +12,14 @@ import { AuthProvider, useAuth } from "./state/auth";
 import { WorkspaceProvider } from "./state/workspace";
 
 function AuthenticatedWorkspace() {
+  const initialInvite =
+    typeof window !== "undefined"
+      ? new URLSearchParams(window.location.search).get("group_invite")
+      : null;
+
   const [profileOpen, setProfileOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
+  const [groupOpen, setGroupOpen] = useState(Boolean(initialInvite));
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
 
   return (
@@ -21,6 +28,7 @@ function AuthenticatedWorkspace() {
         <TopHeader
           onOpenProfile={() => setProfileOpen(true)}
           onOpenOrders={() => setOrdersOpen(true)}
+          onOpenGroup={() => setGroupOpen(true)}
           onOpenMobileCart={() => setMobileCartOpen(true)}
         />
         <ContextBanner />
@@ -70,6 +78,11 @@ function AuthenticatedWorkspace() {
           onClose={() => setProfileOpen(false)}
         />
         <OrdersDrawer open={ordersOpen} onClose={() => setOrdersOpen(false)} />
+        <GroupOrderDrawer
+          open={groupOpen}
+          initialInviteToken={initialInvite}
+          onClose={() => setGroupOpen(false)}
+        />
       </div>
     </WorkspaceProvider>
   );

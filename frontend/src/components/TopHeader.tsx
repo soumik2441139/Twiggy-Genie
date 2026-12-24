@@ -5,6 +5,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
+  Users,
   Utensils,
 } from "lucide-react";
 import { useAuth } from "../state/auth";
@@ -18,12 +19,14 @@ import {
 interface TopHeaderProps {
   onOpenProfile: () => void;
   onOpenOrders: () => void;
+  onOpenGroup: () => void;
   onOpenMobileCart: () => void;
 }
 
 export function TopHeader({
   onOpenProfile,
   onOpenOrders,
+  onOpenGroup,
   onOpenMobileCart,
 }: TopHeaderProps) {
   const { profile, logout } = useAuth();
@@ -88,6 +91,15 @@ export function TopHeader({
                 · {formatInr(cart.total_minor)}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenGroup}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+          >
+            <Users className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
+            <span className="hidden sm:inline">Group</span>
           </button>
 
           <button

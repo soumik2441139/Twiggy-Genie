@@ -44,7 +44,7 @@ export async function parseErrorResponse(res: Response): Promise<ApiError> {
 export async function requestJson<T>(
   url: string,
   options: {
-    method?: "GET" | "POST" | "PUT" | "DELETE";
+    method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     token?: string | null;
     body?: unknown;
     signal?: AbortSignal;

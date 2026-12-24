@@ -233,6 +233,74 @@ export interface VoiceTurnRequest {
   is_background_speech: boolean;
 }
 
+export type GroupStatus =
+  | "OPEN"
+  | "LOCKED"
+  | "ORDERED"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export interface Preview {
+  cart: CartView;
+  confirmation_id: string;
+  expires_at: string;
+  requires_high_value_approval: boolean;
+}
+
+export interface GroupMemberView {
+  user_id: string;
+  display_label: string;
+  is_host: boolean;
+  subtotal_minor: number;
+}
+
+export interface GroupItemView {
+  item_id: string;
+  dish_id: string;
+  dish_name: string;
+  user_id: string;
+  added_by_label: string;
+  quantity: number;
+  unit_price_minor: number;
+  line_total_minor: number;
+  available: boolean;
+}
+
+export interface GroupView {
+  group_id: string;
+  host_user_id: string;
+  is_host: boolean;
+  status: GroupStatus;
+  version: number;
+  restaurant: RestaurantView | null;
+  budget_minor: number | null;
+  total_minor: number;
+  invite_expires_at: string;
+  invite_revoked: boolean;
+  members: GroupMemberView[];
+  items: GroupItemView[];
+  order: OrderView | null;
+}
+
+export interface GroupCreateResponse {
+  group: GroupView;
+  invite_token: string;
+}
+
+export interface GroupCheckoutResponse {
+  group: GroupView;
+  preview: Preview;
+}
+
+export interface RestaurantMatch extends RestaurantView {
+  matching_dishes: DishView[];
+}
+
+export interface SearchResult {
+  restaurants: RestaurantMatch[];
+  next_offset: number | null;
+}
+
 export interface ChatTurnRequest {
   message: string;
   approved_confirmation_id?: string | null;
