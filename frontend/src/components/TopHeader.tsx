@@ -2,6 +2,7 @@ import {
   ClipboardList,
   LogOut,
   MapPin,
+  ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
   Utensils,
@@ -35,38 +36,39 @@ export function TopHeader({
     cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
 
   return (
-    <header className="sticky top-0 z-20 border-b border-[#E7E2DB] bg-white/95 backdrop-blur-xs">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#EA580C] text-white">
+    <header className="sticky top-0 z-20 border-b border-[#DFC0B7]/75 bg-[#FDF9F3]/95 backdrop-blur-xs">
+      <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-2 px-3.5 py-2.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#972B07] text-white">
             <Utensils className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-tight text-[#1C1917]">
+              <span className="font-editorial text-base font-semibold tracking-tight text-[#1C1C18]">
                 Twiggy Genie
               </span>
               {profile && (
-                <span className="hidden items-center gap-1 rounded-full bg-[#F3EFE9] px-2 py-0.5 text-[11px] font-medium text-[#57534E] sm:inline-flex">
-                  <MapPin className="h-3 w-3 text-[#EA580C]" aria-hidden="true" />
+                <span className="hidden items-center gap-1 rounded-full bg-[#F1EDE7] px-2.5 py-0.5 text-[11px] font-medium text-[#58423B] sm:inline-flex">
+                  <MapPin className="h-3 w-3 text-[#972B07]" aria-hidden="true" />
                   {profile.city}
+                </span>
+              )}
+              {profile && (
+                <span className="hidden items-center gap-1 rounded-full bg-[#B9EBC8] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#1E462E] md:inline-flex">
+                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                  {profile.diet}
+                  {profile.allergens.length > 0
+                    ? ` · No ${profile.allergens.join(", ")}`
+                    : ""}
                 </span>
               )}
             </div>
             {profile && (
-              <p className="hidden truncate text-[11px] text-[#57534E] md:block">
-                Diet: <strong className="font-medium capitalize">{profile.diet}</strong>
-                {" · "}
-                Budget: <strong className="font-medium">{formatRupees(profile.budget)}</strong>
-                {profile.allergens.length > 0 && (
-                  <>
-                    {" · "}
-                    No{" "}
-                    <strong className="font-medium text-[#B91C1C]">
-                      {profile.allergens.join(", ")}
-                    </strong>
-                  </>
-                )}
+              <p className="hidden truncate text-[11px] text-[#58423B] lg:block">
+                Default budget:{" "}
+                <span className="font-concierge-mono font-medium text-[#1C1C18]">
+                  {formatRupees(profile.budget)}
+                </span>
               </p>
             )}
           </div>
@@ -76,14 +78,14 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenMobileCart}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2DB] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3EFE9] lg:hidden"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1C18] hover:bg-[#F7F3ED] lg:hidden"
             aria-label={`Open cart, ${cartItemCount} items`}
           >
-            <ShoppingBag className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
-            <span>{cartItemCount}</span>
+            <ShoppingBag className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
+            <span className="font-concierge-mono">{cartItemCount}</span>
             {cart && cart.total_minor > 0 && (
-              <span className="font-mono text-[11px] text-[#57534E]">
-                {formatInr(cart.total_minor)}
+              <span className="font-concierge-mono text-[11px] text-[#58423B]">
+                · {formatInr(cart.total_minor)}
               </span>
             )}
           </button>
@@ -91,12 +93,12 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenOrders}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2DB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3EFE9]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
           >
-            <ClipboardList className="h-3.5 w-3.5 text-[#57534E]" aria-hidden="true" />
+            <ClipboardList className="h-3.5 w-3.5 text-[#58423B]" aria-hidden="true" />
             <span className="hidden sm:inline">Orders</span>
             {activeOrderCount > 0 && (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#EA580C] px-1 text-[10px] font-semibold text-white">
+              <span className="font-concierge-mono inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[#972B07] px-1.5 text-[10px] font-semibold text-white">
                 {activeOrderCount}
               </span>
             )}
@@ -105,10 +107,10 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenProfile}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2DB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3EFE9]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
           >
             <SlidersHorizontal
-              className="h-3.5 w-3.5 text-[#57534E]"
+              className="h-3.5 w-3.5 text-[#58423B]"
               aria-hidden="true"
             />
             <span className="hidden sm:inline">Preferences</span>
@@ -117,7 +119,7 @@ export function TopHeader({
           <button
             type="button"
             onClick={() => void logout()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2DB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] hover:bg-[#F3EFE9] hover:text-[#1C1917]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs font-medium text-[#58423B] transition-colors hover:bg-[#F1EDE7] hover:text-[#1C1C18]"
             aria-label="Sign out"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
