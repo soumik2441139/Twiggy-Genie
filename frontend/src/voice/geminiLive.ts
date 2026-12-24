@@ -36,7 +36,7 @@ export interface ActiveVoiceClient {
 }
 
 export async function connectGeminiLivePtt(
-  creds: LiveInteractionCredentials,
+  credsPromise: Promise<LiveInteractionCredentials> | LiveInteractionCredentials,
   audioElement: HTMLAudioElement,
   callbacks: VoiceClientCallbacks
 ): Promise<ActiveVoiceClient> {
@@ -46,19 +46,37 @@ export async function connectGeminiLivePtt(
     throw new Error("Microphone capture is not supported in this browser.");
   }
 
-  let mediaStream: MediaStream;
-  try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
+  // Run server token minting, @google/genai bundle download, and microphone
+  // capture in parallel to cut connection latency.
+  const micPromise = navigator.mediaDevices
+    .getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
       },
+    })
+    .catch(() => {
+      throw new Error(
+        "Microphone permission was denied. You can continue ordering by text."
+      );
     });
-  } catch {
-    throw new Error(
-      "Microphone permission was denied. You can continue ordering by text."
-    );
+
+  let mediaStream: MediaStream;
+  let creds: LiveInteractionCredentials;
+  let genaiMod: typeof import("@google/genai");
+  try {
+    [creds, genaiMod, mediaStream] = await Promise.all([
+      Promise.resolve(credsPromise),
+      import("@google/genai"),
+      micPromise,
+    ]);
+  } catch (err) {
+    // If mic resolved before another promise rejected, release mic tracks cleanly.
+    void micPromise
+      .then((s) => s.getTracks().forEach((t) => t.stop()))
+      .catch(() => {});
+    throw err;
   }
 
   // Start strictly muted — push-to-talk must be intentionally activated.
@@ -66,10 +84,7 @@ export async function connectGeminiLivePtt(
     track.enabled = false;
   }
 
-  // Dynamic import keeps @google/genai out of the initial text-chat bundle.
-  const { GoogleGenAI, InteractionWebRTCTransport } = await import(
-    "@google/genai"
-  );
+  const { GoogleGenAI, InteractionWebRTCTransport } = genaiMod;
 
   const clientAi = new GoogleGenAI({
     apiKey: creds.auth_token,

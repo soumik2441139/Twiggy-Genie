@@ -132,6 +132,9 @@ class VoiceSession:
         self.last_activity_at = datetime.now(UTC)
 
 
+_GENAI_CLIENT_CACHE: dict[str, Any] = {}
+
+
 def _create_genai_client(settings: GenieSettings) -> Any:
     if (
         settings.gemini_api_key is None
@@ -140,16 +143,22 @@ def _create_genai_client(settings: GenieSettings) -> Any:
         raise VoiceConfigurationError(
             "GEMINI_API_KEY is required to start a Gemini Live voice session."
         )
+    key = settings.gemini_api_key.get_secret_value().strip()
+    cached = _GENAI_CLIENT_CACHE.get(key)
+    if cached is not None:
+        return cached
     try:
         from google import genai  # type: ignore[import-untyped,import-not-found]
     except ImportError as exc:
         raise VoiceConfigurationError(
             "google-genai>=3.7.0 is required for Gemini Live voice integration."
         ) from exc
-    return genai.Client(
-        api_key=settings.gemini_api_key.get_secret_value(),
+    client = genai.Client(
+        api_key=key,
         http_options={"api_version": "v1beta"},
     )
+    _GENAI_CLIENT_CACHE[key] = client
+    return client
 
 
 async def create_live_interaction_token(

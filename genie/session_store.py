@@ -10,7 +10,10 @@ Transaction discipline:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
@@ -347,7 +350,12 @@ class InMemorySessionStore:
 
 
 class PostgresSessionStore:
-    """Durable PostgreSQL-backed session store using short atomic psycopg transactions."""
+    """Durable PostgreSQL-backed session store using short atomic psycopg transactions.
+
+    Reuses a single warm TLS connection per process (guarded by a threading.Lock,
+    with automatic reconnect on error) so turns avoid repeated TLS/SCRAM handshakes
+    while still keeping every transaction strictly short (never held during LLM/MCP calls).
+    """
 
     is_durable: bool = True
 
@@ -355,8 +363,10 @@ class PostgresSessionStore:
         # Normalize SQLAlchemy-style postgresql+psycopg:// URLs for raw psycopg.
         self._dsn = database_url.replace("postgresql+psycopg://", "postgresql://", 1)
         self._connect_timeout = connect_timeout
+        self._conn_lock = threading.Lock()
+        self._conn: Any = None
 
-    def _connect(self) -> Any:
+    def _open_conn(self) -> Any:
         try:
             import psycopg  # type: ignore[import-untyped,import-not-found]
         except ImportError as exc:
@@ -364,11 +374,41 @@ class PostgresSessionStore:
                 "psycopg is required for durable PostgreSQL Genie sessions."
             ) from exc
         try:
-            return psycopg.connect(self._dsn, connect_timeout=self._connect_timeout)
+            return psycopg.connect(
+                self._dsn,
+                connect_timeout=self._connect_timeout,
+                prepare_threshold=None,
+            )
         except Exception as exc:
             raise SessionStorageError(
                 f"Unable to connect to durable session database: {type(exc).__name__}"
             ) from exc
+
+    @contextlib.contextmanager
+    def _connect(self) -> Iterator[Any]:
+        """Yield a warm psycopg connection for one short atomic transaction."""
+        with self._conn_lock:
+            conn = self._conn
+            if (
+                conn is None
+                or getattr(conn, "closed", True)
+                or getattr(conn, "broken", False)
+            ):
+                if conn is not None:
+                    with contextlib.suppress(Exception):
+                        conn.close()
+                conn = self._open_conn()
+                self._conn = conn
+            try:
+                yield conn
+            except Exception:
+                # Reset connection on any DB error so next call opens a clean one.
+                with contextlib.suppress(Exception):
+                    conn.rollback()
+                with contextlib.suppress(Exception):
+                    conn.close()
+                self._conn = None
+                raise
 
     def _acquire_sync(
         self,

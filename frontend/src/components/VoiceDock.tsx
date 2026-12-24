@@ -62,28 +62,33 @@ export function VoiceDock() {
       if (!token) {
         throw new Error("Please sign in again to start voice ordering.");
       }
-      const creds = await genieApi.createVoiceSession(token);
       if (!audioRef.current) {
         throw new Error("Audio playback element is unavailable.");
       }
+      const credsPromise = genieApi.createVoiceSession(token);
       const { connectGeminiLivePtt } = await import("../voice/geminiLive");
-      const client = await connectGeminiLivePtt(creds, audioRef.current, {
-        onStatus: setStatus,
-        onTranscript: setTranscript,
-        onAgentTranscript: setAgentTranscript,
-        onError: (msg) => setError(msg || null),
-        onDelegateUtterance: async (utterance, utteranceId) => {
-          const reply = await submitVoiceUtterance(
-            creds.voice_session_id,
-            utterance,
-            utteranceId
-          );
-          if (reply.pending_confirmation_id) {
-            return `${reply.text} Please tap the Confirm button on your screen to place the order.`;
-          }
-          return reply.text || "Done.";
-        },
-      });
+      const client = await connectGeminiLivePtt(
+        credsPromise,
+        audioRef.current,
+        {
+          onStatus: setStatus,
+          onTranscript: setTranscript,
+          onAgentTranscript: setAgentTranscript,
+          onError: (msg) => setError(msg || null),
+          onDelegateUtterance: async (utterance, utteranceId) => {
+            const creds = await credsPromise;
+            const reply = await submitVoiceUtterance(
+              creds.voice_session_id,
+              utterance,
+              utteranceId
+            );
+            if (reply.pending_confirmation_id) {
+              return `${reply.text} Please tap the Confirm button on your screen to place the order.`;
+            }
+            return reply.text || "Done.";
+          },
+        }
+      );
       clientRef.current = client;
     } catch (err) {
       setError(
