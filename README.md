@@ -1,28 +1,51 @@
 # Twiggy Genie
 
-Twiggy Genie is a FastAPI commerce backend and an authenticated MCP server. PostgreSQL stores user profiles, carts, checkout confirmations, simulated orders and status history. REST and MCP call the same deterministic policy and commerce services.
+Twiggy Genie is a six-city food commerce backend, an authenticated Streamable HTTP MCP server, and the Genie AI ordering agent built for AccioJob India AI Open 2026 (AI Engineer — Build).
 
-The stack uses Python 3.12, uv, FastAPI, Uvicorn, Pydantic, the official Python MCP SDK, SQLAlchemy and Alembic.
+- **Commerce & MCP Backend (`backend/`)**: Python 3.12, FastAPI, Pydantic v2, official Python MCP SDK (`mcp==1.30.0`), SQLAlchemy 2.x, Alembic, and PostgreSQL (Neon). REST and MCP share the same deterministic policy, cart, and transactional checkout services.
+- **Genie Agent (`genie/`)**: MCP-only orchestration over Amazon Bedrock (**Amazon Nova 2 Lite** `us.amazon.nova-2-lite-v1:0` primary + **Claude Haiku 4.5** `global.anthropic.claude-haiku-4-5-20251001-v1:0` secondary fallback) for English, Hindi, and Hinglish ordering, **Gemini Live API** (`gemini-live-1`, `v1beta`) for voice, Open-Meteo + local-time contextual suggestions, and local FastAPI SSE streaming (`genie/api.py`).
 
-## Local setup
+## Live Commerce & MCP Deployment
 
-Install Python 3.12, uv and PostgreSQL 16 or newer. Start the native PostgreSQL service. In PowerShell, connect as the PostgreSQL administrator with `psql -h 127.0.0.1 -U postgres -d postgres` (adjust the role or port for your installation). Inside `psql`, provision a development role and database once.
+The commerce API and MCP server (`main` commit `8e41ffe`) are deployed on **AWS Lambda Function URL (`arm64`, Python 3.12, `InvokeMode: BUFFERED`)** backed by **Neon PostgreSQL 16** (`us-east-1`, Alembic `0003`, seeded with the official v1 catalogue of 120 restaurants and 3,000 dishes, `SIMULATOR_ON_DEMAND=true`):
 
-```sql
-CREATE ROLE twiggy LOGIN;
-\password twiggy
-CREATE DATABASE twiggy OWNER twiggy;
-```
+- **Base URL**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws`
+- **MCP Endpoint**: `https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp`
+- **Health Checks**: `GET /health/live` and `GET /health/ready`
 
-From the repository root in PowerShell, copy the example if you do not already have a local configuration. Set `DATABASE_URL` in `.env` to match your native database, using a URL-encoded password if it contains reserved characters. An existing `.env` may still point to port 55432 from the old setup. Update the DSN to your native listener.
+> Note: New changes on `feature/genie-agent` (optional eval budget, `place_order` high-value MCP acknowledgement, OTel cleanup, Genie SSE API, and M6 eval runner) are implemented locally and awaiting deployment authorization.
+
+## Evaluation Token & MCP Access
+
+Obtain a fresh, isolated evaluation user and MCP bearer token via `POST /api/eval/token` (supports `veg`, `jain`, `eggetarian`, `nonveg`; `budget` is optional in INR rupees):
 
 ```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+$body = @{ diet = 'veg'; allergens = @('peanuts'); city = 'Bengaluru'; budget = 500 } | ConvertTo-Json
+$eval = Invoke-RestMethod -Method Post -Uri https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/api/eval/token -ContentType application/json -Body $body
+$headers = @{ Authorization = "Bearer $($eval.token)" }
+Invoke-RestMethod -Uri https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/api/profile -Headers $headers
 ```
 
-Before running the commands below, set `$catalogueDir` to the local directory containing the extracted organizer JSON files. Keep catalogue files outside version control. Add `--profile-only` to validate the input without changing PostgreSQL.
+Use the same `Authorization: Bearer <token>` header against `/mcp` (Streamable HTTP, stateless JSON responses). For regular accounts, use `POST /api/auth/signup` and `POST /api/auth/login`. See [contracts/openapi.json](contracts/openapi.json) and [contracts/mcp/tools.json](contracts/mcp/tools.json).
 
-Run the backend with the locked dependencies.
+### MCP Tools (`/mcp`)
+
+| Tool | Purpose |
+| --- | --- |
+| `search_restaurants` | Find open restaurants with eligible dishes (city, cuisine, diet, Jain, allergens, budget, spice, rating, ETA) |
+| `get_menu` | Page through eligible dishes for a restaurant |
+| `add_to_cart` | Add, set, remove, replace, clear, or apply cart constraints with server-side policy enforcement |
+| `view_cart` | Read current items, authoritative INR minor-unit totals, cart version, and warnings |
+| `preview_order` | Revalidate cart and issue a short-lived `confirmation_id` and `requires_high_value_approval` flag |
+| `place_order` | Place (or idempotently replay) the order bound to `confirmation_id` (`acknowledge_high_value=true` required above ₹2,000) |
+| `track_order` | Advance due on-demand simulator transitions and read authoritative order status + history |
+| `cancel_order` | Cancel an owned `PLACED` or `ACCEPTED` order |
+
+## Local Setup
+
+1. Install Python 3.12, `uv`, and PostgreSQL 16+. Create a local `twiggy` role and database.
+2. Copy `.env.example` to `.env` and fill in your local `DATABASE_URL` (and AWS Bedrock / `GEMINI_API_KEY` locally if running Genie). Never commit populated `.env` files.
+3. Run the commerce + MCP backend:
 
 ```powershell
 Set-Location backend
@@ -32,56 +55,54 @@ uv run --locked python -m app.ingest --official-json "$catalogueDir"
 uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ```
 
-Open `http://127.0.0.1:8000/health/live` to check that the process is responding and `http://127.0.0.1:8000/health/ready` to check that PostgreSQL is reachable at the expected migration. For hosted PostgreSQL, use the provider's hostname and TLS settings in `DATABASE_URL`. Staging and production require `sslmode=verify-full`.
-
-## Evaluation login and MCP
-
-Enable `EVAL_ENABLED` in the evaluation environment. This example keeps the new evaluation credential in a shell variable.
+4. Run the local Genie SSE streaming gateway (separate process talking strictly to `/mcp` and `/api/*`):
 
 ```powershell
-$body = @{ diet = 'veg'; allergens = @('peanuts'); city = 'Bangalore'; budget = 300 } | ConvertTo-Json
-$eval = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/eval/token -ContentType application/json -Body $body
-$headers = @{ Authorization = "Bearer $($eval.token)" }
-Invoke-RestMethod -Uri http://127.0.0.1:8000/api/profile -Headers $headers
+uvicorn genie.api:create_genie_app --factory --port 8001 --reload
 ```
 
-For a regular local login, use `POST /api/auth/signup` with your own email, password and profile. See `http://127.0.0.1:8000/docs` or the [OpenAPI contract](contracts/openapi.json). Evaluation accounts have a revocable, expiring bearer and an immutable profile. The same bearer authenticates `/mcp` over Streamable HTTP.
+## Verification & Evaluation
 
-| Tool | Use |
-| --- | --- |
-| `search_restaurants` | Find restaurants with eligible matching dishes |
-| `get_menu` | Page through eligible dishes |
-| `add_to_cart` | Add, set, remove, replace, clear or apply constraints |
-| `view_cart` | Read items, prices, warnings and cart version |
-| `preview_order` | Validate checkout and issue a confirmation |
-| `place_order` | Place or replay the order bound to that confirmation |
-| `track_order` | Read status and history for an owned order |
-| `cancel_order` | Cancel an owned placed or accepted order |
-
-Pass budget amounts in rupees. Results use INR minor units for prices and totals. See the [tool schemas](contracts/mcp/tools.json) and [architecture](ARCHITECTURE.md).
-
-## Verification
-
-Comprehensive verification is scheduled for **December 27, 2026**. Before then, use only the essential build, migration, startup and health checks described above. The commands below are for final verification.
-
-From `backend`, with the native PostgreSQL running:
+Comprehensive testing and the paid 40-intent M6 evaluation campaign are scheduled for **December 27, 2026**.
 
 ```powershell
-uv run --locked ruff check .
-uv run --locked ruff format --check .
-uv run --locked mypy app
+Set-Location backend
+uv run --locked ruff check . ../genie ../evals
+uv run --locked ruff format --check . ../genie ../evals
+uv run --locked mypy app ../genie ../evals/genie_eval.py
 uv run --locked alembic check
 uv run --locked python -m app.export_contracts --check
+# Synthetic regression suite (isolated PostgreSQL test DB via TEST_DATABASE_URL):
+uv run --locked pytest
 ```
 
-The evaluation runner accepts a locally supplied case file through `--cases`. See the [evaluation runner](evals/README.md).
+- **Deterministic MCP regression/latency runner**: `evals/runner.py` (zero LLM calls).
+- **M6 natural-language evaluation runner**: `evals/genie_eval.py` (`--dry-run` validates all 40 official intents without paid calls; `--adapter bedrock --execute-live` runs end-to-end on Dec 27 and reports task success, constraint violations, average MCP tool calls, latency percentiles, and evaluation-only LLM cost).
 
-## Submission status
+### M6 Evaluation Results
 
-Authentication and profiles, commerce, the eight MCP tools, deterministic guardrails and the scripted evaluation runner are implemented. Payment and delivery are simulated. The official v1 catalogue can be imported into a separate PostgreSQL database. Official intent evaluation is pending. The future Genie agent and frontend are outside this milestone.
+*Pending December 27, 2026 authorized live execution. No results are fabricated.*
 
-Codex assisted with backend implementation, migrations, MCP integration, tests, CI, documentation and this refactor. The scripted evaluation makes no model calls.
+## Feature Status
 
-## Hosted release
+| Requirement | Status | Notes |
+| --- | --- | --- |
+| **M1** Auth, profiles, `/api/eval/token` | Live (`main`); updated locally | Optional eval budget implemented locally; awaiting redeploy |
+| **M2** Commerce API, filters, ETA, simulator | Live (`main`) | Official 120 restaurants / 3,000 dishes seeded on Neon |
+| **M3** Remote Streamable HTTP MCP (8 tools) | Live (`main`); updated locally | `place_order` `acknowledge_high_value` implemented locally; awaiting redeploy |
+| **M4** Genie agent & web app | Partial (local agent + SSE API) | Orchestrator, Bedrock streaming & SSE API complete locally; browser UI awaits frontend stack approval |
+| **M5** Deterministic code guardrails | Live (`main`); enhanced locally | Server-side policy + Genie two-stage >₹2,000 confirmation gate |
+| **M6** 25+ intent end-to-end evals | Runner ready locally | Execution scheduled Dec 27, 2026 |
+| **G1** Streaming replies & visible tool trace | Implemented locally | Real Bedrock `converse_stream` + SSE tool events in `genie/api.py` |
+| **G2** Past-order preference memory | Implemented locally | Backed by `GET /api/profile/preferences` (delivered orders) |
+| **G3** Live order tracking stream | Implemented locally | SSE tailing `GET /api/orders/{order_id}/events` (`outbox_events`) |
+| **Bonus: Hinglish** | Implemented locally | Delegated natively to Bedrock Nova 2 Lite / Claude Haiku 4.5 + deterministic checkout guard |
+| **Bonus: Voice** | Partial (backend ready locally) | Gemini Live `v1beta` (`gemini-live-1`) token minting & HITL transcript gateway ready; browser mic/playback awaits UI |
+| **Bonus: Contextual recs** | Implemented locally | Open-Meteo + local meal period grounded strictly via MCP `search_restaurants` |
+| **Bonus: Group ordering** | Partial (domain ready locally) | MCP-verified pricing & host-only checkout ready; PostgreSQL migration `0004` awaits owner approval |
 
-`main` is the canonical release branch. Hosting is on hold. Public endpoints and release evidence will be recorded after an authorized deployment.
+## AI Usage Log
+
+- **Codex**: Assisted with initial FastAPI commerce backend, Alembic migrations `0001–0003`, official MCP SDK integration, deterministic policy engine, synthetic pytest suite, and contract exporter.
+- **Antigravity**: Assisted with AWS Lambda Function URL + Neon deployment (`main`), M4.1 performance optimization, backend/MCP audit, high-value MCP checkout & optional eval budget fixes, OTel/ALB/Lambda-packaging cleanup, Genie orchestration (`genie/`), and the M6 evaluation runner (`evals/genie_eval.py`).
+- All architecture decisions, model approvals, security boundaries, and deployment/spending gates are controlled by the repository owner.
