@@ -2,7 +2,8 @@
 
 Text intelligence: Amazon Nova 2 Lite (primary) + Anthropic Claude Haiku 4.5 (secondary)
 via Amazon Bedrock exclusively.
-Voice intelligence: Gemini Live API via Gemini Developer API key.
+Voice intelligence: Gemini Live API (gemini-live-1 primary, gemini-4-live alt BidiGenerateContent)
+via Gemini Developer API key (v1beta).
 """
 
 from typing import Literal
@@ -22,10 +23,8 @@ SUPPORTED_TEXT_MODELS: frozenset[str] = frozenset(
     }
 )
 
-VoiceModelId = Literal["gemini-live-1", "gemini-4-live", "gemini-live-duplex-1"]
-SUPPORTED_VOICE_MODELS: frozenset[str] = frozenset(
-    {"gemini-live-1", "gemini-4-live", "gemini-live-duplex-1"}
-)
+VoiceModelId = Literal["gemini-live-1", "gemini-4-live"]
+SUPPORTED_VOICE_MODELS: frozenset[str] = frozenset({"gemini-live-1", "gemini-4-live"})
 
 
 def validate_text_model(model_id: str) -> str:
@@ -51,6 +50,8 @@ class GenieSettings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    commerce_base_url: str = "http://127.0.0.1:8000"
+    mcp_url: str = "http://127.0.0.1:8000/mcp"
     bedrock_region: str = "us-east-1"
     bedrock_primary_model: str = BEDROCK_PRIMARY_MODEL
     bedrock_secondary_model: str = BEDROCK_SECONDARY_MODEL

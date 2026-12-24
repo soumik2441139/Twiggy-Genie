@@ -1,4 +1,4 @@
-"""Provider-independent schemas for Twiggy Genie orchestration."""
+"""Provider-independent schemas for Twiggy Genie orchestration and streaming."""
 
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -27,6 +27,7 @@ class AgentState(StrEnum):
     DISCOVERING = "DISCOVERING"
     CART_BUILDING = "CART_BUILDING"
     AWAITING_CONFIRMATION = "AWAITING_CONFIRMATION"
+    AWAITING_HIGH_VALUE_CONFIRMATION = "AWAITING_HIGH_VALUE_CONFIRMATION"
     PLACING = "PLACING"
     TRACKING = "TRACKING"
     NEEDS_CLARIFICATION = "NEEDS_CLARIFICATION"
@@ -106,7 +107,6 @@ class Message(Schema):
 class TokenUsage(Schema):
     input_tokens: int = 0
     output_tokens: int = 0
-    reasoning_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
 
@@ -114,8 +114,7 @@ class TokenUsage(Schema):
 class GenerationConfig(Schema):
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
     temperature: float = Field(default=0.1, ge=0.0, le=1.0)
-    enable_prompt_cache: bool = True
-    timeout_seconds: float = Field(default=20.0, gt=1.0, le=60.0)
+    timeout_seconds: float = Field(default=20.0, gt=0.5, le=60.0)
 
 
 class ProviderResponse(Schema):
@@ -124,12 +123,50 @@ class ProviderResponse(Schema):
     text: str = ""
     tool_calls: list[ToolCall] = Field(default_factory=list)
     usage: TokenUsage = Field(default_factory=TokenUsage)
-    finish_reason: str = "stop"
+    finish_reason: str = "end_turn"
     latency_ms: float = 0.0
+
+
+class ProviderStreamChunk(Schema):
+    kind: Literal["text_delta", "complete"]
+    text_delta: str = ""
+    response: ProviderResponse | None = None
+
+
+class PendingPreviewBinding(Schema):
+    """Deterministic checkout preview binding immune to LLM manipulation."""
+
+    user_id: str
+    confirmation_id: str = Field(repr=False)
+    cart_id: str
+    cart_version: int
+    profile_version: int | None = None
+    total_minor: int
+    snapshot_digest: str
+    expires_at: datetime
+    requires_high_value_approval: bool
+    preview_turn_index: int
+    standard_approved_at_turn: int | None = None
+    high_value_approved_at_turn: int | None = None
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        return (now or datetime.now(UTC)) >= self.expires_at
+
+    @property
+    def is_ready_to_place(self) -> bool:
+        if self.standard_approved_at_turn is None:
+            return False
+        if self.requires_high_value_approval:
+            return (
+                self.high_value_approved_at_turn is not None
+                and self.high_value_approved_at_turn > self.standard_approved_at_turn
+            )
+        return True
 
 
 class ToolTrace(Schema):
     tool: str
+    operation_label: str = ""
     latency_ms: float
     is_error: bool
     error_code: str | None = None
@@ -157,6 +194,7 @@ class TurnTrace(Schema):
     total_latency_ms: float = 0.0
     clarification_requested: bool = False
     checkout_confirmation_pending: bool = False
+    high_value_confirmation_pending: bool = False
 
 
 class AgentReply(Schema):
@@ -164,4 +202,22 @@ class AgentReply(Schema):
     state: AgentState
     pending_confirmation_id: str | None = None
     requires_high_value_approval: bool = False
+    placed_order_id: str | None = None
+    cart: dict[str, Any] | None = None
     trace: TurnTrace
+
+
+class AgentStreamEvent(Schema):
+    """Incremental server-sent event emitted during real streaming Genie execution."""
+
+    event: Literal[
+        "turn_started",
+        "text_delta",
+        "tool_started",
+        "tool_completed",
+        "cart_updated",
+        "confirmation_required",
+        "turn_completed",
+        "turn_error",
+    ]
+    data: dict[str, Any] = Field(default_factory=dict)

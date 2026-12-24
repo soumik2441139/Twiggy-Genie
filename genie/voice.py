@@ -1,14 +1,23 @@
-"""Gemini Live API real-time multimodal voice gateway bound to the shared Genie harness."""
+"""Gemini Live API (v1beta) voice gateway bound to the shared GenieOrchestrator & MCP boundary.
 
+Uses official google-genai (>= 3.7.0) with api_version='v1beta' and gemini-live-1.
+Never exposes GEMINI_API_KEY to browser clients and never mints fake ephemeral tokens.
+All food-ordering actions route strictly through GenieOrchestrator -> GenieMCPClient (/mcp).
+"""
+
+import asyncio
 from datetime import UTC, datetime
 from secrets import token_urlsafe
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field
 
-from genie.config import VoiceModelId, validate_voice_model
-from genie.hinglish import classify_checkout_signal, extract_hard_constraints
-from genie.orchestrator import GenieOrchestrator, SessionMemory
+from genie.config import GenieSettings, VoiceModelId, validate_voice_model
+from genie.orchestrator import (
+    GenieOrchestrator,
+    SessionMemory,
+    classify_checkout_confirmation,
+)
 from genie.resilience import sanitize_untrusted_text
 from genie.schemas import AgentReply, Schema
 
@@ -23,14 +32,22 @@ VoiceLifecycleState = Literal[
     "closed",
 ]
 
+VOICE_SYSTEM_INSTRUCTION = (
+    "You are Twiggy Genie's voice ordering interface for English, Hindi, and Hinglish speakers. "
+    "Keep spoken replies concise, quote exact INR totals, and NEVER claim an order is placed "
+    "unless the server commerce tool confirmed it. Always read back the cart preview before "
+    "asking for confirmation, and ask a second time for orders above ₹2,000."
+)
+
+
+class VoiceConfigurationError(RuntimeError):
+    """Raised when Gemini Live credentials or google-genai SDK are unavailable."""
+
 
 class VoiceSessionConfig(Schema):
     model_id: VoiceModelId = "gemini-live-1"
-    endpoint_mode: Literal["gemini_developer_api"] = "gemini_developer_api"
-    languages: list[str] = Field(default_factory=lambda: ["en-IN", "hi-IN"])
-    vad_enabled: bool = True
-    input_transcription: bool = True
-    output_transcription: bool = True
+    voice_name: str = "Fola"
+    language: str = "en-IN"
     max_session_seconds: int = Field(default=900, ge=60, le=3600)
     idle_timeout_seconds: int = Field(default=120, ge=15, le=600)
 
@@ -38,22 +55,17 @@ class VoiceSessionConfig(Schema):
         return validate_voice_model(self.model_id)
 
 
-class VoiceLatencyMetrics(Schema):
-    """Separate voice-specific latency breakdown (measured, never fabricated)."""
+class LiveInteractionCredentials(Schema):
+    """Real interaction-scoped ephemeral token minted via Gemini Live Interactions v1beta."""
 
-    end_of_speech_ms: float = 0.0
-    time_to_first_audio_ms: float = 0.0
-    model_reasoning_ms: float = 0.0
-    tool_execution_ms: float = 0.0
-    network_overhead_ms: float = 0.0
-    interruption_recovery_ms: float = 0.0
-    total_task_ms: float = 0.0
-    audio_input_seconds: float = 0.0
-    audio_output_seconds: float = 0.0
+    interaction_id: str
+    auth_token: str = Field(repr=False)
+    model_id: VoiceModelId
+    api_version: Literal["v1beta"] = "v1beta"
 
 
 class VoiceSession:
-    """Tracks one user's real-time voice session bound to shared SessionMemory."""
+    """Tracks one authenticated user's voice session bound to shared SessionMemory."""
 
     def __init__(
         self,
@@ -62,15 +74,15 @@ class VoiceSession:
         memory: SessionMemory,
         config: VoiceSessionConfig | None = None,
     ) -> None:
+        memory.verify_owner(user_id)
         self.session_id = f"vs_{token_urlsafe(12)}"
         self.user_id = user_id
         self.memory = memory
         self.config = config or VoiceSessionConfig()
+        self.config.validate_model()
         self.state: VoiceLifecycleState = "idle"
         self.started_at = datetime.now(UTC)
         self.last_activity_at = self.started_at
-        self.metrics = VoiceLatencyMetrics()
-        self.resumption_handle: str | None = None
 
     def is_expired(self, now: datetime | None = None) -> bool:
         t = now or datetime.now(UTC)
@@ -82,24 +94,81 @@ class VoiceSession:
         )
 
     def handle_interruption(self) -> None:
-        """Stop playback immediately and invalidate any unconfirmed voice checkout intent."""
+        """Stop playback and invalidate any pending verbal checkout approval on barge-in."""
         self.state = "interrupted"
         self.last_activity_at = datetime.now(UTC)
-        # An interruption during checkout review invalidates prior verbal approval.
-        self.memory.user_approved_confirmation_id = None
+        if self.memory.pending_binding is not None:
+            self.memory.pending_binding.standard_approved_at_turn = None
+            self.memory.pending_binding.high_value_approved_at_turn = None
 
     def fallback_to_text(self) -> None:
-        """Gracefully degrade to text chat while preserving session memory & cart state."""
+        """Degrade cleanly to text chat while preserving session memory and cart state."""
         self.state = "fallback_text"
         self.last_activity_at = datetime.now(UTC)
 
 
-class VoiceGateway:
-    """Bridges Gemini Live voice transcripts/tool requests into the central GenieOrchestrator.
+def _create_genai_client(settings: GenieSettings) -> Any:
+    if (
+        settings.gemini_api_key is None
+        or not settings.gemini_api_key.get_secret_value().strip()
+    ):
+        raise VoiceConfigurationError(
+            "GEMINI_API_KEY is required to start a Gemini Live voice session."
+        )
+    try:
+        from google import genai  # type: ignore[import-untyped,import-not-found]
+    except ImportError as exc:
+        raise VoiceConfigurationError(
+            "google-genai>=3.7.0 is required for Gemini Live voice integration."
+        ) from exc
+    return genai.Client(
+        api_key=settings.gemini_api_key.get_secret_value(),
+        http_options={"api_version": "v1beta"},
+    )
 
-    Enforces identical MCP guardrails, Hinglish understanding, and strict HITL
-    checkout confirmation across voice and text channels.
+
+async def create_live_interaction_token(
+    settings: GenieSettings,
+    config: VoiceSessionConfig | None = None,
+) -> LiveInteractionCredentials:
+    """Mint a real Gemini Live Interactions v1beta ephemeral auth_token server-side.
+
+    Only supported for gemini-live-1 (Live Interactions API). Fails closed if credentials
+    or google-genai are missing — never returns a placeholder token.
     """
+    cfg = config or VoiceSessionConfig(model_id=settings.gemini_live_primary_model)
+    cfg.validate_model()
+    if cfg.model_id != "gemini-live-1":
+        raise VoiceConfigurationError(
+            "Ephemeral Live Interactions tokens require gemini-live-1."
+        )
+    client = _create_genai_client(settings)
+
+    def _mint() -> LiveInteractionCredentials:
+        interaction = client.interactions.create(
+            model=cfg.model_id,
+            store=False,
+            system_instruction=VOICE_SYSTEM_INSTRUCTION,
+            generation_config={
+                "thinking_level": "minimal",
+                "speech_config": [{"voice": cfg.voice_name, "language": cfg.language}],
+            },
+            api_version="v1beta",
+        )
+        tok = client.interactions.auth_tokens.create(
+            interaction.id, api_version="v1beta"
+        )
+        return LiveInteractionCredentials(
+            interaction_id=str(interaction.id),
+            auth_token=str(tok.auth_token),
+            model_id=cfg.model_id,
+        )
+
+    return await asyncio.to_thread(_mint)
+
+
+class VoiceGateway:
+    """Routes finalized voice transcripts through GenieOrchestrator with strict HITL safety."""
 
     def __init__(self, orchestrator: GenieOrchestrator) -> None:
         self.orchestrator = orchestrator
@@ -111,25 +180,33 @@ class VoiceGateway:
         *,
         is_background_speech: bool = False,
     ) -> AgentReply:
-        """Route a transcribed voice utterance through the shared Genie harness."""
+        """Process a finalized user speech turn via the shared Genie orchestration boundary."""
         session.last_activity_at = datetime.now(UTC)
         if session.is_expired():
             session.state = "closed"
             raise RuntimeError("Voice session expired due to idle or duration limit.")
 
         clean = sanitize_untrusted_text(transcript, max_chars=800)
-        # Extract Hinglish/English hard constraints deterministically.
-        _ = extract_hard_constraints(clean)
-        signal = classify_checkout_signal(clean)
+        awaiting = session.memory.pending_confirmation_id is not None
+        signal = classify_checkout_confirmation(
+            clean, awaiting_confirmation=awaiting, channel="voice"
+        )
 
         approved_cid: str | None = None
-        if signal.kind == "cancel_or_modify":
-            # Any modification invalidates the prior checkout preview confirmation.
-            session.memory.pending_confirmation_id = None
-            session.memory.user_approved_confirmation_id = None
+        if is_background_speech:
+            # Background speech can NEVER authorize checkout or mutate confirmation state.
+            session.state = "listening"
+            return await self.orchestrator.handle_turn(
+                clean,
+                session.memory,
+                approved_confirmation_id=None,
+                channel="voice",
+            )
+
+        if signal == "cancel_or_modify":
+            session.memory.clear_pending_preview()
         elif (
-            signal.kind == "explicit_confirm"
-            and not is_background_speech
+            signal == "explicit_confirm"
             and session.state != "interrupted"
             and session.memory.pending_confirmation_id is not None
         ):
@@ -140,6 +217,7 @@ class VoiceGateway:
             clean,
             session.memory,
             approved_confirmation_id=approved_cid,
+            channel="voice",
         )
         session.state = "speaking"
         return reply

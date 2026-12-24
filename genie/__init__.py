@@ -1,5 +1,6 @@
 """Twiggy Genie — MCP-only multimodal food-ordering agent harness."""
 
+from genie.api import create_genie_app
 from genie.config import (
     BEDROCK_PRIMARY_MODEL,
     BEDROCK_SECONDARY_MODEL,
@@ -7,17 +8,24 @@ from genie.config import (
     SUPPORTED_VOICE_MODELS,
     GenieSettings,
 )
-from genie.orchestrator import GenieOrchestrator, SessionMemory
+from genie.orchestrator import (
+    GenieOrchestrator,
+    SessionMemory,
+    classify_checkout_confirmation,
+)
 from genie.providers import BedrockConverseAdapter, MockAdapter, bedrock_text_adapters
 from genie.router import ModelRouter, RouteDecision
 from genie.schemas import (
     AgentReply,
     AgentState,
+    AgentStreamEvent,
     Message,
     ModelRole,
+    PendingPreviewBinding,
     ProviderError,
     ProviderKind,
     ProviderResponse,
+    ProviderStreamChunk,
     TokenUsage,
     ToolCall,
     ToolResult,
@@ -32,6 +40,7 @@ __all__ = [
     "SUPPORTED_VOICE_MODELS",
     "AgentReply",
     "AgentState",
+    "AgentStreamEvent",
     "BedrockConverseAdapter",
     "GenieOrchestrator",
     "GenieSettings",
@@ -39,9 +48,11 @@ __all__ = [
     "MockAdapter",
     "ModelRole",
     "ModelRouter",
+    "PendingPreviewBinding",
     "ProviderError",
     "ProviderKind",
     "ProviderResponse",
+    "ProviderStreamChunk",
     "RouteDecision",
     "SessionMemory",
     "TokenUsage",
@@ -50,4 +61,6 @@ __all__ = [
     "ToolSpec",
     "TurnTrace",
     "bedrock_text_adapters",
+    "classify_checkout_confirmation",
+    "create_genie_app",
 ]
