@@ -538,11 +538,13 @@ class GenieOrchestrator:
             resp: ProviderResponse | None = None
             active_role = role
             partial_stream_failed = False
+            fallback_reason: str | None = None
 
             for attempt_idx in range(2):
                 adapter = self.adapters[active_role]
                 step_t0 = perf_counter()
                 emitted_any_text = False
+                ttft_ms: float | None = None
                 try:
                     async for chunk in adapter.generate_stream(
                         system_prompt=sys_prompt,
@@ -551,6 +553,8 @@ class GenieOrchestrator:
                         config=cfg,
                     ):
                         if chunk.kind == "text_delta" and chunk.text_delta:
+                            if not emitted_any_text:
+                                ttft_ms = round((perf_counter() - step_t0) * 1000, 2)
                             emitted_any_text = True
                             yield AgentStreamEvent(
                                 event="text_delta",
@@ -568,15 +572,21 @@ class GenieOrchestrator:
                         )
                     self.breakers.record_success(adapter.model_id)
                     trace.total_input_tokens += resp.usage.input_tokens
-                    trace.total_output_tokens += resp.usage.output_tokens
+                    trace.total_output_tokens += (
+                        resp.usage.output_tokens + resp.usage.thinking_tokens
+                    )
                     trace.model_calls.append(
                         ModelCallTrace(
                             role=active_role,
                             provider=adapter.provider,
                             model_id=adapter.model_id,
                             latency_ms=resp.latency_ms,
+                            ttft_ms=ttft_ms,
                             usage=resp.usage,
                             fallback_used=(attempt_idx > 0),
+                            fallback_reason=fallback_reason
+                            if attempt_idx > 0
+                            else None,
                         )
                     )
                     break
@@ -588,8 +598,12 @@ class GenieOrchestrator:
                             provider=adapter.provider,
                             model_id=adapter.model_id,
                             latency_ms=round((perf_counter() - step_t0) * 1000, 2),
+                            ttft_ms=ttft_ms,
                             usage=TokenUsage(),
                             fallback_used=(attempt_idx > 0),
+                            fallback_reason=fallback_reason
+                            if attempt_idx > 0
+                            else None,
                             error_kind=err.kind,
                         )
                     )
@@ -608,6 +622,7 @@ class GenieOrchestrator:
                         and ModelRole.SECONDARY in self.adapters
                     ):
                         active_role = ModelRole.SECONDARY
+                        fallback_reason = f"primary_{err.kind.value}"
                         rem_fb = self.turn_deadline_seconds - (perf_counter() - t0)
                         if rem_fb <= 0.5:
                             break

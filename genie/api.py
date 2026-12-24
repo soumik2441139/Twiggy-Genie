@@ -28,7 +28,7 @@ from genie.config import GenieSettings
 from genie.context_recs import OpenMeteoWeatherClient, fetch_contextual_options
 from genie.mcp_client import GenieMCPClient, ToolSchemaCache
 from genie.orchestrator import GenieOrchestrator, SessionMemory
-from genie.providers import ModelAdapter, bedrock_text_adapters
+from genie.providers import ModelAdapter, build_text_adapters
 from genie.resilience import CircuitBreakerRegistry
 from genie.schemas import AgentReply, ModelRole, Schema, TurnTrace
 from genie.session_store import (
@@ -114,10 +114,8 @@ class GenieRuntime:
             self.settings
         )
         self.breakers = CircuitBreakerRegistry()
-        self.adapters = adapters or bedrock_text_adapters(
-            region=self.settings.bedrock_region,
-            primary_model_id=self.settings.bedrock_primary_model,
-            secondary_model_id=self.settings.bedrock_secondary_model,
+        self.adapters = (
+            adapters if adapters is not None else build_text_adapters(self.settings)
         )
         self.weather = OpenMeteoWeatherClient()
         self.tool_cache = ToolSchemaCache(ttl_seconds=300.0)
@@ -324,10 +322,14 @@ def create_genie_app(
 
     @app.get("/health/ready")
     def ready() -> dict[str, Any]:
+        secondary = runtime.adapters.get(ModelRole.SECONDARY)
         return {
             "status": "ready",
             "session_durable": runtime.session_store.is_durable,
             "voice_available": runtime.settings.is_voice_configured,
+            "primary_provider": runtime.settings.genie_primary_provider,
+            "secondary_provider": runtime.settings.genie_secondary_provider,
+            "secondary_enabled": secondary is not None,
         }
 
     @app.get("/api/genie/context")

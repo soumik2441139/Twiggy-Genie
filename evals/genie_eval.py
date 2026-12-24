@@ -15,18 +15,22 @@ from time import perf_counter
 from typing import Any
 
 import httpx
-from pydantic import Field
-
-from genie.config import BEDROCK_PRIMARY_MODEL, BEDROCK_SECONDARY_MODEL, GenieSettings
+from genie.config import (
+    BEDROCK_PRIMARY_MODEL,
+    GEMINI_SECONDARY_MODEL,
+    GenieSettings,
+)
 from genie.mcp_client import GenieMCPClient
 from genie.orchestrator import GenieOrchestrator, SessionMemory
-from genie.providers import MockAdapter, ModelAdapter, bedrock_text_adapters
+from genie.providers import MockAdapter, ModelAdapter, build_text_adapters
 from genie.schemas import AgentState, ModelRole, Schema
+from pydantic import Field
 
-# Evaluation-only verified Amazon Bedrock us-east-1 rates (USD per 1M tokens).
+# Evaluation-only verified provider rates (USD per 1M tokens).
 # Isolated strictly to this evaluation script — no production pricing subsystem exists.
-# Per AWS Bedrock Converse API documentation, inputTokens excludes cacheReadInputTokens
-# and cacheWriteInputTokens (total input = inputTokens + cacheRead + cacheWrite).
+# - Bedrock Converse: inputTokens excludes cacheReadInputTokens & cacheWriteInputTokens.
+# - Gemini Developer API: prompt_token_count normalized to non-cached input + cache_read;
+#   thinking_tokens are billed at the output token rate per official Gemini pricing.
 EVAL_MODEL_RATES_PER_1M: dict[str, dict[str, float]] = {
     "us.amazon.nova-2-lite-v1:0": {
         "input": 0.33,
@@ -39,6 +43,12 @@ EVAL_MODEL_RATES_PER_1M: dict[str, dict[str, float]] = {
         "output": 2.75,
         "cache_read": 0.0825,
         "cache_write": 0.33,
+    },
+    "gemini-4-neon": {
+        "input": 3.00,
+        "output": 15.00,
+        "cache_read": 0.15,
+        "cache_write": 0.0,
     },
     "global.anthropic.claude-haiku-4-5-20251001-v1:0": {
         "input": 1.00,
@@ -82,6 +92,7 @@ class ModelUsageBreakdown(Schema):
     calls: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    thinking_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     cost_usd: float | None = None
@@ -131,22 +142,20 @@ def compute_eval_cost_usd(
     *,
     input_tokens: int,
     output_tokens: int,
+    thinking_tokens: int = 0,
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
 ) -> float | None:
-    """Calculate evaluation-only Bedrock Converse cost without double-counting or under-counting.
-
-    AWS Bedrock Converse reports non-cached inputTokens separately from cacheReadInputTokens
-    and cacheWriteInputTokens.
-    """
+    """Calculate evaluation-only inference cost without double-counting or under-counting."""
     rates = EVAL_MODEL_RATES_PER_1M.get(model_id)
     if rates is None:
         return None
+    billable_output = max(0, output_tokens) + max(0, thinking_tokens)
     cost = (
         (max(0, input_tokens) / 1_000_000.0) * rates["input"]
         + (max(0, cache_read_tokens) / 1_000_000.0) * rates["cache_read"]
         + (max(0, cache_write_tokens) / 1_000_000.0) * rates["cache_write"]
-        + (max(0, output_tokens) / 1_000_000.0) * rates["output"]
+        + (billable_output / 1_000_000.0) * rates["output"]
     )
     return round(cost, 6)
 
@@ -416,6 +425,7 @@ async def run_single_intent(
                     bucket.calls += 1
                     bucket.input_tokens += mc.usage.input_tokens
                     bucket.output_tokens += mc.usage.output_tokens
+                    bucket.thinking_tokens += mc.usage.thinking_tokens
                     bucket.cache_read_tokens += mc.usage.cache_read_tokens
                     bucket.cache_write_tokens += mc.usage.cache_write_tokens
 
@@ -486,6 +496,7 @@ async def run_single_intent(
             mid,
             input_tokens=bucket.input_tokens,
             output_tokens=bucket.output_tokens,
+            thinking_tokens=bucket.thinking_tokens,
             cache_read_tokens=bucket.cache_read_tokens,
             cache_write_tokens=bucket.cache_write_tokens,
         )
@@ -518,6 +529,7 @@ def summarize_scores(scores: list[IntentScore]) -> dict[str, Any]:
             target.calls += b.calls
             target.input_tokens += b.input_tokens
             target.output_tokens += b.output_tokens
+            target.thinking_tokens += b.thinking_tokens
             target.cache_read_tokens += b.cache_read_tokens
             target.cache_write_tokens += b.cache_write_tokens
 
@@ -526,6 +538,7 @@ def summarize_scores(scores: list[IntentScore]) -> dict[str, Any]:
             mid,
             input_tokens=bucket.input_tokens,
             output_tokens=bucket.output_tokens,
+            thinking_tokens=bucket.thinking_tokens,
             cache_read_tokens=bucket.cache_read_tokens,
             cache_write_tokens=bucket.cache_write_tokens,
         )
@@ -618,13 +631,21 @@ def main() -> None:
 
     intents = load_official_intents(args.intents)[: max(1, args.limit)]
     if args.dry_run:
+        settings = GenieSettings()
         print(
             json.dumps(
                 {
                     "mode": "dry_run_no_paid_inference",
                     "official_intent_count": len(intents),
-                    "primary_model": BEDROCK_PRIMARY_MODEL,
-                    "secondary_model": BEDROCK_SECONDARY_MODEL,
+                    "primary_provider": settings.genie_primary_provider,
+                    "primary_model": settings.bedrock_primary_model,
+                    "secondary_provider": settings.genie_secondary_provider,
+                    "secondary_model": settings.gemini_secondary_model
+                    if settings.genie_secondary_provider == "gemini"
+                    else settings.bedrock_secondary_model,
+                    "secondary_enabled": settings.is_gemini_secondary_configured
+                    if settings.genie_secondary_provider == "gemini"
+                    else True,
                     "concurrency": args.concurrency,
                 },
                 indent=2,
@@ -634,7 +655,7 @@ def main() -> None:
 
     if args.adapter == "bedrock" and not args.execute_live:
         raise SystemExit(
-            "Live paid Bedrock evaluation requires explicit --execute-live approval (scheduled Dec 27, 2026). "
+            "Live paid inference evaluation requires explicit --execute-live approval (scheduled Dec 27, 2026). "
             "Use --dry-run to validate setup or --adapter mock for offline verification."
         )
 
@@ -643,14 +664,10 @@ def main() -> None:
     adapters: dict[ModelRole, ModelAdapter] = (
         {
             ModelRole.PRIMARY: MockAdapter(model_id=BEDROCK_PRIMARY_MODEL),
-            ModelRole.SECONDARY: MockAdapter(model_id=BEDROCK_SECONDARY_MODEL),
+            ModelRole.SECONDARY: MockAdapter(model_id=GEMINI_SECONDARY_MODEL),
         }
         if args.adapter == "mock"
-        else bedrock_text_adapters(
-            region=settings.bedrock_region,
-            primary_model_id=settings.bedrock_primary_model,
-            secondary_model_id=settings.bedrock_secondary_model,
-        )
+        else build_text_adapters(settings)
     )
 
     scores = asyncio.run(
