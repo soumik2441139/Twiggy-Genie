@@ -1,8 +1,6 @@
-"""Provider-independent LLM adapter interface and Amazon Bedrock Converse + ConverseStream adapter.
+"""Amazon Bedrock ConverseStream adapter for Amazon Nova 2 Lite and Claude Haiku 4.5.
 
-Text intelligence uses Amazon Bedrock exclusively:
-- Primary: Amazon Nova 2 Lite (us.amazon.nova-2-lite-v1:0)
-- Secondary / recovery: Anthropic Claude Haiku 4.5 (global.anthropic.claude-haiku-4-5-20251001-v1:0)
+Single canonical streaming path (generate_stream); production never substitutes MockAdapter.
 """
 
 import asyncio
@@ -19,7 +17,6 @@ from genie.config import (
     BEDROCK_SECONDARY_MODEL,
     validate_text_model,
 )
-from genie.resilience import reconstruct_messages_for_provider
 from genie.schemas import (
     ErrorKind,
     GenerationConfig,
@@ -38,15 +35,6 @@ from genie.schemas import (
 class ModelAdapter(Protocol):
     provider: ProviderKind
     model_id: str
-
-    async def generate(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> ProviderResponse: ...
 
     def generate_stream(
         self,
@@ -95,8 +83,6 @@ def _classify_bedrock_exception(
         or "ExpiredToken" in msg_str
         or "NoCredentialsError" in err_name
     ):
-        # Note: if primary fails or secondary lacks Marketplace agreement, allow_fallback
-        # lets Nova <-> Haiku recover only when credentials exist and model access differs.
         is_model_access = "AccessDenied" in msg_str and "agreement" in msg_str.lower()
         return ProviderError(
             ErrorKind.OUTAGE if is_model_access else ErrorKind.AUTH_ERROR,
@@ -125,7 +111,7 @@ def _classify_bedrock_exception(
 
 
 class BedrockConverseAdapter:
-    """Amazon Bedrock Converse & ConverseStream adapter for Nova 2 Lite and Claude Haiku 4.5."""
+    """Amazon Bedrock ConverseStream adapter for Nova 2 Lite and Claude Haiku 4.5."""
 
     def __init__(self, *, model_id: str, region: str = "us-east-1") -> None:
         self.provider = ProviderKind.BEDROCK
@@ -165,9 +151,8 @@ class BedrockConverseAdapter:
         tools: list[ToolSpec],
         config: GenerationConfig,
     ) -> dict[str, Any]:
-        safe_msgs = reconstruct_messages_for_provider(messages, self.provider)
         wire_msgs: list[dict[str, Any]] = []
-        for msg in safe_msgs:
+        for msg in messages:
             if msg.role == "user":
                 if msg.text:
                     wire_msgs.append({"role": "user", "content": [{"text": msg.text}]})
@@ -224,71 +209,6 @@ class BedrockConverseAdapter:
                 ]
             }
         return kwargs
-
-    async def generate(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> ProviderResponse:
-        t0 = perf_counter()
-        kwargs = self._build_converse_kwargs(
-            system_prompt=system_prompt,
-            messages=messages,
-            tools=tools,
-            config=config,
-        )
-
-        def _invoke() -> dict[str, Any]:
-            return dict(self._get_client().converse(**kwargs))
-
-        try:
-            body = await asyncio.wait_for(
-                asyncio.to_thread(_invoke), timeout=config.timeout_seconds
-            )
-        except ProviderError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise _classify_bedrock_exception(
-                exc, provider=self.provider, model_id=self.model_id
-            ) from None
-
-        out_blocks = body.get("output", {}).get("message", {}).get("content") or []
-        texts: list[str] = []
-        calls: list[ToolCall] = []
-        for blk in out_blocks:
-            if "text" in blk:
-                texts.append(str(blk["text"]))
-            if "toolUse" in blk:
-                tu = blk["toolUse"]
-                raw_input = tu.get("input")
-                args = dict(raw_input) if isinstance(raw_input, dict) else {}
-                calls.append(
-                    ToolCall(
-                        call_id=str(tu.get("toolUseId") or uuid4()),
-                        name=str(tu.get("name", "")),
-                        arguments=args,
-                        origin_provider=self.provider,
-                    )
-                )
-        raw_u = body.get("usage") or {}
-        usage = TokenUsage(
-            input_tokens=int(raw_u.get("inputTokens", 0)),
-            output_tokens=int(raw_u.get("outputTokens", 0)),
-            cache_read_tokens=int(raw_u.get("cacheReadInputTokens", 0)),
-            cache_write_tokens=int(raw_u.get("cacheWriteInputTokens", 0)),
-        )
-        return ProviderResponse(
-            provider=self.provider,
-            model_id=self.model_id,
-            text="".join(texts),
-            tool_calls=calls,
-            usage=usage,
-            finish_reason=str(body.get("stopReason") or "end_turn"),
-            latency_ms=round((perf_counter() - t0) * 1000, 2),
-        )
 
     async def generate_stream(
         self,
@@ -398,7 +318,6 @@ class BedrockConverseAdapter:
                                 call_id=entry["call_id"],
                                 name=entry["name"],
                                 arguments=parsed_args,
-                                origin_provider=self.provider,
                             )
                         )
                 elif "messageStop" in ev:
@@ -447,31 +366,12 @@ class MockAdapter:
         provider: ProviderKind = ProviderKind.MOCK,
         model_id: str = BEDROCK_PRIMARY_MODEL,
         responses: list[ProviderResponse | ProviderError] | None = None,
+        partial_text_before_error: str | None = None,
     ) -> None:
         self.provider = provider
         self.model_id = model_id
         self._queue: list[ProviderResponse | ProviderError] = list(responses or [])
-
-    async def generate(
-        self,
-        *,
-        system_prompt: str,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        config: GenerationConfig,
-    ) -> ProviderResponse:
-        _ = (system_prompt, messages, tools, config)
-        if not self._queue:
-            return ProviderResponse(
-                provider=self.provider,
-                model_id=self.model_id,
-                text="[OFFLINE_MOCK] Ready to test Twiggy Genie workflow.",
-                usage=TokenUsage(input_tokens=100, output_tokens=20),
-            )
-        nxt = self._queue.pop(0)
-        if isinstance(nxt, ProviderError):
-            raise nxt
-        return nxt
+        self._partial_text_before_error = partial_text_before_error
 
     async def generate_stream(
         self,
@@ -481,15 +381,27 @@ class MockAdapter:
         tools: list[ToolSpec],
         config: GenerationConfig,
     ) -> AsyncIterator[ProviderStreamChunk]:
-        resp = await self.generate(
-            system_prompt=system_prompt,
-            messages=messages,
-            tools=tools,
-            config=config,
-        )
-        if resp.text:
+        _ = (system_prompt, messages, tools, config)
+        if not self._queue:
+            resp = ProviderResponse(
+                provider=self.provider,
+                model_id=self.model_id,
+                text="[OFFLINE_MOCK] Ready to test Twiggy Genie workflow.",
+                usage=TokenUsage(input_tokens=100, output_tokens=20),
+            )
             yield ProviderStreamChunk(kind="text_delta", text_delta=resp.text)
-        yield ProviderStreamChunk(kind="complete", response=resp)
+            yield ProviderStreamChunk(kind="complete", response=resp)
+            return
+        nxt = self._queue.pop(0)
+        if isinstance(nxt, ProviderError):
+            if self._partial_text_before_error:
+                yield ProviderStreamChunk(
+                    kind="text_delta", text_delta=self._partial_text_before_error
+                )
+            raise nxt
+        if nxt.text:
+            yield ProviderStreamChunk(kind="text_delta", text_delta=nxt.text)
+        yield ProviderStreamChunk(kind="complete", response=nxt)
 
 
 def bedrock_text_adapters(

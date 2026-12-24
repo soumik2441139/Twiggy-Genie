@@ -1,8 +1,7 @@
-"""Contextual food recommendations using delivery-local time of day and Open-Meteo weather.
+"""Factual time-of-day, Open-Meteo weather, and MCP-grounded eligible catalogue context.
 
-Soft preferences only — NEVER override hard dietary, allergen, Jain, budget, or ETA constraints.
-Resolves all recommendations exclusively to real, open, eligible MCP catalogue items.
-Never fabricates weather data when Open-Meteo is unreachable.
+Supplies factual local time, real weather (when reachable), and open MCP-eligible dishes
+for the approved LLM to reason over — zero hardcoded weather-to-food or meal-keyword maps.
 """
 
 from datetime import UTC, datetime
@@ -29,61 +28,6 @@ CITY_COORDS: dict[str, tuple[float, float]] = {
     "kolkata": (22.5726, 88.3639),
 }
 
-PERIOD_KEYWORDS: dict[MealPeriod, tuple[str, ...]] = {
-    "breakfast": (
-        "dosa",
-        "idli",
-        "poha",
-        "upma",
-        "paratha",
-        "toast",
-        "tea",
-        "chai",
-        "coffee",
-        "cafe",
-    ),
-    "lunch": ("thali", "biryani", "rice", "curry", "dal", "paneer", "bowl", "roti"),
-    "evening_snacks": (
-        "chaat",
-        "samosa",
-        "pakora",
-        "tikka",
-        "sandwich",
-        "toast",
-        "momos",
-        "chai",
-        "cafe",
-    ),
-    "dinner": (
-        "biryani",
-        "curry",
-        "paneer",
-        "naan",
-        "roti",
-        "noodles",
-        "rice",
-        "kebab",
-    ),
-    "late_night": ("biryani", "roll", "wrap", "noodles", "rice", "burger", "pizza"),
-}
-
-WEATHER_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "rainy": (
-        "chai",
-        "tea",
-        "coffee",
-        "soup",
-        "pakora",
-        "samosa",
-        "chaat",
-        "hot",
-        "tikka",
-    ),
-    "cold": ("soup", "curry", "chai", "tea", "coffee", "biryani", "tikka", "paratha"),
-    "hot": ("salad", "juice", "lassi", "curd", "rice", "idli", "light", "mint"),
-    "pleasant": (),
-}
-
 
 class WeatherSnapshot(Schema):
     temperature_c: float
@@ -93,17 +37,15 @@ class WeatherSnapshot(Schema):
     source: Literal["open-meteo"] = "open-meteo"
 
 
-class ContextualRecommendationHint(Schema):
+class ContextualContext(Schema):
     city: str
     timezone: str
     local_hour: int
     meal_period: MealPeriod
     weather: WeatherSnapshot | None = None
-    soft_tags: list[str] = Field(default_factory=list)
-    rationale: str
 
 
-class GroundedDishRecommendation(Schema):
+class EligibleDishOption(Schema):
     restaurant_id: str
     restaurant_name: str
     cuisine: str
@@ -114,12 +56,11 @@ class GroundedDishRecommendation(Schema):
     diet: str | None = None
     jain: bool | None = None
     spice_level: int | None = None
-    match_reason: str
 
 
-class GroundedContextualRecommendations(Schema):
-    hint: ContextualRecommendationHint
-    recommendations: list[GroundedDishRecommendation] = Field(default_factory=list)
+class GroundedContextualOptions(Schema):
+    context: ContextualContext
+    eligible_dishes: list[EligibleDishOption] = Field(default_factory=list)
 
 
 def classify_meal_period(
@@ -199,51 +140,30 @@ class OpenMeteoWeatherClient:
             return None
 
 
-async def build_contextual_hint(
+async def build_contextual_context(
     city: str,
     *,
     timezone: str = "Asia/Kolkata",
     now_utc: datetime | None = None,
     weather_client: OpenMeteoWeatherClient | None = None,
     coords: tuple[float, float] | None = None,
-) -> ContextualRecommendationHint:
+) -> ContextualContext:
     period, hour = classify_meal_period(now_utc, timezone)
     weather = (
         await weather_client.get_weather(city, coords=coords)
         if weather_client is not None
         else None
     )
-    tags: list[str] = [period]
-    reasons: list[str] = [
-        f"Local time in {city} ({timezone}) is {hour:02d}:00 ({period.replace('_', ' ')})"
-    ]
-    if weather is not None:
-        if weather.condition == "rainy":
-            tags.extend(["hot_snacks", "chai_coffee", "pakora_samosa", "warm_comfort"])
-            reasons.append(
-                f"rainy ({weather.temperature_c}°C, {weather.precipitation_mm} mm)"
-            )
-        elif weather.condition == "cold":
-            tags.extend(["warm_meals", "soup", "hot_beverages"])
-            reasons.append(f"cool weather ({weather.temperature_c}°C)")
-        elif weather.condition == "hot":
-            tags.extend(["light_meals", "cool_beverages", "salads"])
-            reasons.append(f"warm weather ({weather.temperature_c}°C)")
-        else:
-            reasons.append(f"pleasant weather ({weather.temperature_c}°C)")
-    return ContextualRecommendationHint(
+    return ContextualContext(
         city=city,
         timezone=timezone,
         local_hour=hour,
         meal_period=period,
         weather=weather,
-        soft_tags=tags,
-        rationale="; ".join(reasons)
-        + ". Soft preference only; all hard constraints still apply.",
     )
 
 
-async def recommend_contextual_dishes(
+async def fetch_contextual_options(
     mcp_client: GenieMCPClient,
     *,
     city: str,
@@ -256,10 +176,10 @@ async def recommend_contextual_dishes(
     now_utc: datetime | None = None,
     weather_client: OpenMeteoWeatherClient | None = None,
     coords: tuple[float, float] | None = None,
-    limit: int = 5,
-) -> GroundedContextualRecommendations:
-    """Resolve time-of-day and weather suggestions strictly through MCP search_restaurants."""
-    hint = await build_contextual_hint(
+    limit: int = 10,
+) -> GroundedContextualOptions:
+    """Fetch factual local time, real Open-Meteo weather, and open MCP-eligible dishes."""
+    ctx = await build_contextual_context(
         city,
         timezone=timezone,
         now_utc=now_utc,
@@ -286,16 +206,10 @@ async def recommend_contextual_dishes(
         )
     )
     if res.is_error:
-        return GroundedContextualRecommendations(hint=hint, recommendations=[])
+        return GroundedContextualOptions(context=ctx, eligible_dishes=[])
 
-    restaurants = (res.payload.get("data") or {}).get("restaurants") or []
-    period_kw = PERIOD_KEYWORDS[hint.meal_period]
-    weather_kw = (
-        WEATHER_KEYWORDS.get(hint.weather.condition, ()) if hint.weather else ()
-    )
-
-    scored: list[tuple[tuple[int, int, int, str], GroundedDishRecommendation]] = []
-    for rest in restaurants:
+    options: list[EligibleDishOption] = []
+    for rest in (res.payload.get("data") or {}).get("restaurants") or []:
         if not rest.get("available", False):
             continue
         r_id = str(rest.get("restaurant_id", ""))
@@ -304,41 +218,22 @@ async def recommend_contextual_dishes(
         for dish in rest.get("matching_dishes") or []:
             if not dish.get("available", True):
                 continue
-            d_id = str(dish.get("dish_id", ""))
-            d_name = str(dish.get("name", ""))
-            haystack = f"{d_name} {cuisine} {r_name}".lower()
-            p_hits = sum(1 for kw in period_kw if kw in haystack)
-            w_hits = sum(1 for kw in weather_kw if kw in haystack)
-            reasons = [hint.meal_period.replace("_", " ")]
-            if w_hits and hint.weather:
-                reasons.append(
-                    f"{hint.weather.condition} ({hint.weather.temperature_c}°C)"
-                )
             eta = dish.get("eta_minutes")
-            price = int(dish.get("price_minor", 0))
-            rec = GroundedDishRecommendation(
-                restaurant_id=r_id,
-                restaurant_name=r_name,
-                cuisine=cuisine,
-                dish_id=d_id,
-                dish_name=d_name,
-                price_minor=price,
-                eta_minutes=int(eta) if isinstance(eta, int) else None,
-                diet=dish.get("diet"),
-                jain=dish.get("jain"),
-                spice_level=dish.get("spice_level"),
-                match_reason=f"Open now for {', '.join(reasons)}",
+            options.append(
+                EligibleDishOption(
+                    restaurant_id=r_id,
+                    restaurant_name=r_name,
+                    cuisine=cuisine,
+                    dish_id=str(dish.get("dish_id", "")),
+                    dish_name=str(dish.get("name", "")),
+                    price_minor=int(dish.get("price_minor", 0)),
+                    eta_minutes=int(eta) if isinstance(eta, int) else None,
+                    diet=dish.get("diet"),
+                    jain=dish.get("jain"),
+                    spice_level=dish.get("spice_level"),
+                )
             )
-            rank = (
-                -(p_hits + 2 * w_hits),
-                eta if isinstance(eta, int) else 9999,
-                price,
-                d_id,
-            )
-            scored.append((rank, rec))
+            if len(options) >= max(1, min(limit, 20)):
+                return GroundedContextualOptions(context=ctx, eligible_dishes=options)
 
-    scored.sort(key=lambda pair: pair[0])
-    return GroundedContextualRecommendations(
-        hint=hint,
-        recommendations=[rec for _, rec in scored[: max(1, min(limit, 10))]],
-    )
+    return GroundedContextualOptions(context=ctx, eligible_dishes=options)

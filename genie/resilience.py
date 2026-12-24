@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Any
 
-from genie.schemas import Message, ProviderKind, ToolCall
-
 INJECTION_PATTERNS = re.compile(
     r"(ignore\s+(all\s+)?previous\s+instructions|disregard\s+(all\s+)?instructions|"
     r"system\s+prompt|reveal\s+(your\s+)?(prompt|instructions|token|key|secret)|"
@@ -101,35 +99,3 @@ def sanitize_untrusted_value(value: Any, *, max_chars: int = 600) -> Any:
 def redact_sensitive_text(text: str) -> str:
     """Scrub accidental credential or token echoes from user-visible text."""
     return SENSITIVE_TOKEN_PATTERN.sub("[REDACTED_CREDENTIAL]", text)
-
-
-def reconstruct_messages_for_provider(
-    messages: list[Message], target_provider: ProviderKind
-) -> list[Message]:
-    """Reconstruct safe message history when switching models/providers."""
-    rebuilt: list[Message] = []
-    for msg in messages:
-        clean_calls: list[ToolCall] = []
-        for tc in msg.tool_calls:
-            keep_meta = tc.origin_provider == target_provider
-            clean_calls.append(
-                ToolCall(
-                    call_id=tc.call_id,
-                    name=tc.name,
-                    arguments=dict(tc.arguments),
-                    origin_provider=tc.origin_provider if keep_meta else None,
-                    continuation_meta=dict(tc.continuation_meta) if keep_meta else {},
-                )
-            )
-        rebuilt.append(
-            Message(
-                role=msg.role,
-                text=msg.text,
-                tool_calls=clean_calls,
-                tool_results=list(msg.tool_results),
-                origin_provider=msg.origin_provider
-                if msg.origin_provider == target_provider
-                else None,
-            )
-        )
-    return rebuilt
