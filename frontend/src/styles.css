@@ -1,17 +1,44 @@
 @import "tailwindcss";
 
+/*
+ * Twiggy Genie — Intelligent Food Concierge Design System
+ * Primary source: Google Stitch Concept A (projects/1011341770591775653)
+ * Enhanced with Concept B MCP observability tokens & Concept C conversational/mobile ergonomics.
+ */
 :root {
-  --background: #FAF8F5;
-  --surface: #FFFFFF;
-  --surface-secondary: #F3EFE9;
-  --primary: #EA580C;
-  --primary-hover: #C2410C;
-  --text-primary: #1C1917;
-  --text-secondary: #57534E;
-  --border: #E7E2DB;
-  --success: #15803D;
-  --warning: #B45309;
-  --danger: #B91C1C;
+  --surface: #FDF9F3;
+  --surface-lowest: #FFFFFF;
+  --surface-low: #F7F3ED;
+  --surface-container: #F1EDE7;
+  --surface-high: #EBE8E2;
+  --surface-highest: #E6E2DC;
+  --surface-variant: #FDDBD2;
+
+  --on-surface: #1C1C18;
+  --on-surface-variant: #58423B;
+  --inverse-surface: #31302D;
+  --inverse-on-surface: #F4F0EA;
+
+  --primary: #972B07;
+  --primary-hover: #B8431F;
+  --on-primary: #FFFFFF;
+
+  --secondary: #3A684C;
+  --secondary-container: #B9EBC8;
+  --on-secondary-container: #1E462E;
+
+  --tertiary: #005685;
+
+  --error: #BA1A1A;
+  --error-container: #FFDAD6;
+  --on-error-container: #93000A;
+
+  --outline: #8C716A;
+  --outline-variant: #DFC0B7;
+
+  --font-serif: "Bitter", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Spline Sans Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
@@ -19,16 +46,9 @@
   body,
   #root {
     height: 100%;
-    background-color: var(--background);
-    color: var(--text-primary);
-    font-family:
-      system-ui,
-      -apple-system,
-      "Segoe UI",
-      Roboto,
-      "Helvetica Neue",
-      Arial,
-      sans-serif;
+    background-color: var(--surface);
+    color: var(--on-surface);
+    font-family: var(--font-sans);
   }
 
   button:focus-visible,
@@ -39,6 +59,15 @@
     outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+.font-concierge-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (prefers-reduced-motion: reduce) {
