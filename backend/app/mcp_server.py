@@ -31,7 +31,7 @@ from app.schemas import (
     Search,
     SearchResult,
 )
-from app.telemetry import add_serialization_duration, mcp_tool_var, operation, reject
+from app.telemetry import add_serialization_duration, mcp_tool_var, reject
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -109,7 +109,8 @@ def contracts(
         ),
         "place_order": ToolContract(
             "Place the preview after user approval. Requires its confirmation_id. "
-            "An exact retry returns the existing order. High-value orders need separate acknowledgement.",
+            "An exact retry returns the existing order. Orders above ₹2,000 require "
+            "separate explicit user confirmation before setting acknowledge_high_value=true.",
             Placement,
             Result[OrderView],
             orders.place,
@@ -178,22 +179,21 @@ def make_mcp(registry: dict[str, ToolContract]) -> StreamableHTTPSessionManager:
         result: BaseModel | None = None
         problem: Problem | None = None
         try:
-            with operation(f"mcp.{name}" if contract else "mcp.unknown"):
-                if not isinstance(identity, Identity):
-                    raise unauthorized()
-                if contract is None:
-                    raise DomainError(
-                        "UNKNOWN_TOOL", "The requested tool is unavailable.", 404
-                    )
-                try:
-                    args = contract.arguments.model_validate(arguments)
-                except ValidationError:
-                    raise DomainError(
-                        "INVALID_ARGUMENTS",
-                        "Tool arguments do not match the input schema.",
-                        422,
-                    ) from None
-                result = await run_in_threadpool(contract.run, identity, args)
+            if not isinstance(identity, Identity):
+                raise unauthorized()
+            if contract is None:
+                raise DomainError(
+                    "UNKNOWN_TOOL", "The requested tool is unavailable.", 404
+                )
+            try:
+                args = contract.arguments.model_validate(arguments)
+            except ValidationError:
+                raise DomainError(
+                    "INVALID_ARGUMENTS",
+                    "Tool arguments do not match the input schema.",
+                    422,
+                ) from None
+            result = await run_in_threadpool(contract.run, identity, args)
         except DomainError as error:
             reject(error)
             problem = error.problem

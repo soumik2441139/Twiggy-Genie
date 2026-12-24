@@ -8,8 +8,6 @@ dependencies = [
   "email-validator>=2.2,<3",
   "fastapi>=0.120,<1",
   "mcp==1.30.0",
-  "opentelemetry-sdk>=1.33,<2",
-  "opentelemetry-exporter-otlp-proto-http>=1.33,<2",
   "psycopg[binary]>=3.2,<4",
   "pydantic-settings>=2.10,<3",
   "sqlalchemy>=2.0,<2.1",

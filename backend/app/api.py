@@ -14,6 +14,7 @@ from app.schemas import (
     CatalogId,
     Credentials,
     DishView,
+    EvalProfileInput,
     EvalToken,
     EventView,
     Menu,
@@ -24,7 +25,6 @@ from app.schemas import (
     Preview,
     Problem,
     Profile,
-    ProfileInput,
     ProfileUpdate,
     Refresh,
     RestaurantView,
@@ -33,7 +33,6 @@ from app.schemas import (
     SessionTokens,
     Signup,
 )
-from app.telemetry import operation
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -56,13 +55,12 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         request: Request,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> Identity:
-        with operation("auth.resolve"):
-            is_mutation = request.method != "GET"
-            return auth.resolve(
-                credentials.credentials if credentials else None,
-                rate_operation="rest-mutation" if is_mutation else None,
-                rate_limit=60 if is_mutation else None,
-            )
+        is_mutation = request.method != "GET"
+        return auth.resolve(
+            credentials.credentials if credentials else None,
+            rate_operation="rest-mutation" if is_mutation else None,
+            rate_limit=60 if is_mutation else None,
+        )
 
     CurrentUser = Annotated[Identity, Depends(identity)]
 
@@ -84,7 +82,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
         return Response(status_code=204)
 
     @router.post("/eval/token")
-    def eval_token(data: ProfileInput, request: Request) -> EvalToken:
+    def eval_token(data: EvalProfileInput, request: Request) -> EvalToken:
         return auth.evaluation(data, peer(request))
 
     @router.get("/profile")
@@ -101,8 +99,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
 
     @router.get("/restaurants")
     def search(filters: Annotated[Search, Query()], user: CurrentUser) -> SearchResult:
-        with operation("catalogue.search"):
-            return catalogue.search(user, filters)
+        return catalogue.search(user, filters)
 
     @router.get("/restaurants/{restaurant_id}")
     def restaurant(restaurant_id: CatalogId, user: CurrentUser) -> RestaurantView:
@@ -124,8 +121,7 @@ def routes(auth: Auth, catalogue: Catalogue, carts: Carts, orders: Orders) -> AP
 
     @router.post("/cart/items")
     def mutate_cart(command: Mutation, user: CurrentUser) -> CartView:
-        with operation("cart.mutate"):
-            return carts.mutate(user, command)
+        return carts.mutate(user, command)
 
     @router.post("/orders/preview")
     def preview(user: CurrentUser) -> Preview:
