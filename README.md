@@ -124,9 +124,11 @@ npm run test:unit    # Node native SSE parser unit tests
 npm run build        # tsc -b && vite build
 ```
 
-**Known Local vs. Production Limitations (Awaiting Approval):**
-- **Process-local Genie memory**: `genie/api.py` stores `SessionMemory` and per-user `asyncio.Lock` in process RAM (not persisted across restarts or replicas). Cart and active orders recover from PostgreSQL via `GET /api/cart` and `GET /api/orders`.
-- **Production streaming blocker**: The live AWS Lambda Function URL (`main` `8e41ffe`) uses `BUFFERED` invocation and cannot stream SSE incrementally. Hosting the frontend SPA and a streaming-capable Genie gateway remains gated on owner approval.
+**Production Readiness Artifacts (Prepared Locally — Awaiting Deployment Approval):**
+- **Durable Genie sessions (`0004_genie_sessions.py`, `genie/session_store.py`)**: PostgreSQL-backed `genie_sessions` table with short-transaction execution leases (`lease_owner`, `lease_expires_at`), monotonic `state_version` fencing, bounded `JSONB` state (`<= 128 KB`), interrupted-turn cart reconciliation, and `maintenance.py` cleanup. Production fails closed if `DATABASE_URL` is absent.
+- **Dedicated Genie Streaming Lambda (`infrastructure/aws/GENIE_STREAM_RUNBOOK.md`)**: Local ARM64 packaging (`build_genie_stream_package.py`), pinned AWS Lambda Web Adapter layer (`LambdaAdapterLayerArm64:30`), `InvokeMode: RESPONSE_STREAM`, and least-privilege Bedrock IAM policy (`genie-stream-iam-policy.json`). Not yet deployed.
+- **Cloudflare Pages static frontend (`frontend/public/_redirects`, `_headers`)**: SPA fallback and security headers prepared locally. No Cloudflare project created or deployed yet.
+- **Push-to-talk voice (`genie/voice.py`, `POST /api/genie/voice/turn`, `frontend/src/components/VoiceDock.tsx`)**: Lazy-loaded `@google/genai` (`3.12.0`) `InteractionWebRTCTransport` with server-enforced UI-only checkout confirmation (spoken approval never authorizes checkout). Voice remains disabled by default until the owner explicitly approves and configures `VOICE_ENABLED=true` and `GEMINI_LIVE_MODEL`.
 
 ## AI Usage Log
 
