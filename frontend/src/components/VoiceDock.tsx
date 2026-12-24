@@ -25,7 +25,6 @@ export function VoiceDock() {
 
   useEffect(() => {
     const onBlur = () => {
-      // Stop microphone capture immediately if the user switches windows.
       clientRef.current?.setPushToTalkActive(false);
     };
     window.addEventListener("blur", onBlur);
@@ -38,13 +37,13 @@ export function VoiceDock() {
 
   if (!voiceAvailable) {
     return (
-      <div className="border-t border-[#E7E2DB] bg-[#FAF8F5] px-3 py-1.5 text-[11px] text-[#57534E] sm:px-5">
+      <div className="border-t border-[#DFC0B7]/65 bg-[#F7F3ED] px-3.5 py-1.5 text-[11px] text-[#58423B] sm:px-6">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Push-to-talk voice is currently disabled (awaiting voice model approval).
+            Push-to-talk voice is disabled (awaiting voice model approval).
           </span>
-          <span className="hidden sm:inline text-[10px]">
+          <span className="hidden text-[10px] sm:inline">
             Text ordering is fully active.
           </span>
         </div>
@@ -108,7 +107,7 @@ export function VoiceDock() {
     status === "speaking";
 
   return (
-    <div className="border-t border-[#E7E2DB] bg-[#F3EFE9]/80 px-3 py-2 sm:px-5">
+    <div className="border-t border-[#DFC0B7]/65 bg-[#F7F3ED] px-3.5 py-2 sm:px-6">
       <audio ref={audioRef} autoPlay className="hidden" />
       <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
@@ -117,9 +116,9 @@ export function VoiceDock() {
               type="button"
               disabled={status === "connecting" || isStreaming}
               onClick={() => void startSession()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7E2DB] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF8F5] disabled:opacity-50"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3.5 py-1.5 text-xs font-medium text-[#1C1C18] hover:bg-[#F1EDE7] disabled:opacity-50"
             >
-              <Mic className="h-3.5 w-3.5 text-[#EA580C]" aria-hidden="true" />
+              <Mic className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
               {status === "connecting"
                 ? "Connecting voice…"
                 : "Enable Push-to-Talk Voice"}
@@ -147,10 +146,10 @@ export function VoiceDock() {
                   }
                 }}
                 aria-pressed={status === "recording"}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
                   status === "recording"
-                    ? "bg-[#B91C1C] text-white"
-                    : "bg-[#EA580C] text-white hover:bg-[#C2410C]"
+                    ? "bg-[#BA1A1A] text-white"
+                    : "bg-[#972B07] text-white hover:bg-[#B8431F]"
                 }`}
               >
                 <Mic className="h-3.5 w-3.5" aria-hidden="true" />
@@ -165,7 +164,7 @@ export function VoiceDock() {
                 <button
                   type="button"
                   onClick={() => clientRef.current?.interruptPlayback()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#E7E2DB] bg-white px-2.5 py-1.5 text-xs text-[#57534E] hover:bg-[#FAF8F5]"
+                  className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs text-[#58423B] hover:bg-[#F1EDE7]"
                 >
                   <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
                   Stop audio
@@ -175,7 +174,7 @@ export function VoiceDock() {
               <button
                 type="button"
                 onClick={() => void endSession()}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#E7E2DB] bg-white px-2.5 py-1.5 text-xs text-[#57534E] hover:text-[#B91C1C]"
+                className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs text-[#58423B] hover:text-[#BA1A1A]"
               >
                 <PhoneOff className="h-3.5 w-3.5" aria-hidden="true" />
                 End voice
@@ -184,22 +183,22 @@ export function VoiceDock() {
           )}
         </div>
 
-        <span className="inline-flex items-center gap-1 text-[11px] text-[#57534E]">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#15803D]" aria-hidden="true" />
+        <span className="inline-flex items-center gap-1 text-[11px] text-[#58423B]">
+          <ShieldCheck className="h-3.5 w-3.5 text-[#3A684C]" aria-hidden="true" />
           Checkout always requires clicking Confirm on screen
         </span>
       </div>
 
       {transcript && (
-        <p className="mx-auto mt-1.5 max-w-3xl truncate text-[11px] text-[#57534E]">
-          Heard: <span className="font-medium text-[#1C1917]">{transcript}</span>
+        <p className="mx-auto mt-1.5 max-w-3xl truncate text-[11px] text-[#58423B]">
+          Heard: <span className="font-medium text-[#1C1C18]">{transcript}</span>
         </p>
       )}
 
       {error && (
         <div
           role="alert"
-          className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 text-[11px] text-[#B91C1C]"
+          className="mx-auto mt-1.5 flex max-w-3xl items-center gap-1.5 text-[11px] text-[#93000A]"
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{error}</span>

@@ -88,16 +88,16 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-black/30"
+      className="fixed inset-0 z-40 flex justify-end bg-[#1C1C18]/35"
       role="dialog"
       aria-modal="true"
       aria-labelledby="profile-drawer-title"
     >
-      <div className="flex h-full w-full max-w-md flex-col bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#E7E2DB] px-5 py-4">
+      <div className="flex h-full w-full max-w-md flex-col bg-[#FDF9F3] shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#DFC0B7]/80 bg-white px-5 py-4">
           <h2
             id="profile-drawer-title"
-            className="text-base font-semibold text-[#1C1917]"
+            className="font-editorial text-lg font-semibold text-[#1C1C18]"
           >
             Delivery &amp; Dietary Preferences
           </h2>
@@ -105,7 +105,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
             type="button"
             onClick={onClose}
             aria-label="Close preferences"
-            className="rounded-lg p-1.5 text-[#57534E] hover:bg-[#F3EFE9]"
+            className="rounded-full p-2 text-[#58423B] hover:bg-[#F1EDE7]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -118,7 +118,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
           {error && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#B91C1C]/30 bg-red-50 px-3 py-2 text-xs text-[#B91C1C]"
+              className="flex items-start gap-2 rounded-[14px] border border-[#BA1A1A]/30 bg-[#FFDAD6]/60 px-3.5 py-2.5 text-xs text-[#93000A]"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{error}</span>
@@ -127,17 +127,19 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
           {saved && (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-xl border border-[#15803D]/30 bg-green-50 px-3 py-2 text-xs text-[#15803D]"
+              className="flex items-center gap-2 rounded-[14px] bg-[#B9EBC8] px-3.5 py-2.5 text-xs text-[#1E462E]"
             >
               <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>Preferences saved. Any previous checkout preview was reset.</span>
+              <span>
+                Preferences saved. Any previous checkout preview was reset.
+              </span>
             </div>
           )}
 
           <div>
             <label
               htmlFor="pref-city"
-              className="mb-1 block text-xs font-medium text-[#1C1917]"
+              className="mb-1.5 block text-xs font-medium text-[#1C1C18]"
             >
               Delivery city
             </label>
@@ -145,7 +147,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
               id="pref-city"
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              className="w-full rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-3 py-2.5 text-sm"
+              className="w-full rounded-[14px] border border-[#DFC0B7] bg-white px-3.5 py-2.5 text-sm"
             >
               {CITIES.map((c) => (
                 <option key={c} value={c}>
@@ -158,7 +160,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
           <div>
             <label
               htmlFor="pref-address"
-              className="mb-1 block text-xs font-medium text-[#1C1917]"
+              className="mb-1.5 block text-xs font-medium text-[#1C1C18]"
             >
               Delivery address
             </label>
@@ -169,7 +171,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Street, area, landmark"
-              className="w-full rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
+              className="w-full rounded-[14px] border border-[#DFC0B7] bg-white px-3.5 py-2.5 text-sm"
             />
           </div>
 
@@ -177,7 +179,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
             <div>
               <label
                 htmlFor="pref-diet"
-                className="mb-1 block text-xs font-medium text-[#1C1917]"
+                className="mb-1.5 block text-xs font-medium text-[#1C1C18]"
               >
                 Diet
               </label>
@@ -185,7 +187,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                 id="pref-diet"
                 value={diet}
                 onChange={(e) => setDiet(e.target.value as Diet)}
-                className="w-full rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-3 py-2.5 text-sm"
+                className="w-full rounded-[14px] border border-[#DFC0B7] bg-white px-3.5 py-2.5 text-sm"
               >
                 <option value="veg">Vegetarian</option>
                 <option value="jain">Jain</option>
@@ -196,7 +198,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
             <div>
               <label
                 htmlFor="pref-budget"
-                className="mb-1 block text-xs font-medium text-[#1C1917]"
+                className="mb-1.5 block text-xs font-medium text-[#1C1C18]"
               >
                 Default budget (₹)
               </label>
@@ -207,13 +209,13 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                 max={1000000}
                 value={budget}
                 onChange={(e) => setBudget(e.target.value)}
-                className="w-full rounded-xl border border-[#E7E2DB] bg-[#FAF8F5] px-3.5 py-2.5 text-sm"
+                className="w-full rounded-[14px] border border-[#DFC0B7] bg-white px-3.5 py-2.5 text-sm"
               />
             </div>
           </div>
 
           <fieldset>
-            <legend className="mb-1.5 text-xs font-medium text-[#1C1917]">
+            <legend className="mb-2 text-xs font-medium text-[#1C1C18]">
               Strict allergen exclusions
             </legend>
             <div className="flex flex-wrap gap-1.5">
@@ -225,10 +227,10 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                     type="button"
                     aria-pressed={selected}
                     onClick={() => toggleAllergen(item)}
-                    className={`rounded-full border px-2.5 py-1 text-xs capitalize ${
+                    className={`rounded-full border px-3 py-1 text-xs capitalize transition-colors ${
                       selected
-                        ? "border-[#B91C1C] bg-red-50 font-medium text-[#B91C1C]"
-                        : "border-[#E7E2DB] bg-[#FAF8F5] text-[#57534E]"
+                        ? "border-[#BA1A1A] bg-[#FFDAD6] font-medium text-[#93000A]"
+                        : "border-[#DFC0B7] bg-white text-[#58423B] hover:bg-[#F1EDE7]"
                     }`}
                   >
                     {item}
@@ -241,9 +243,9 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
           <button
             type="submit"
             disabled={saving}
-            className="w-full rounded-xl bg-[#EA580C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#C2410C] disabled:opacity-60"
+            className="min-h-[44px] w-full rounded-full bg-[#972B07] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#B8431F] disabled:opacity-60"
           >
-            {saving ? "Saving…" : "Save preferences"}
+            {saving ? "Saving…" : "Save Preferences"}
           </button>
         </form>
       </div>
