@@ -60,9 +60,23 @@ export function TopHeader({
                 </span>
               )}
               {profile && (
-                <span className="hidden items-center gap-1 rounded-full bg-[#B9EBC8] px-2.5 py-0.5 text-[11px] font-medium capitalize text-[#1E462E] md:inline-flex">
+                <span
+                  className={`hidden items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium md:inline-flex ${
+                    profile.diet === "nonveg"
+                      ? "bg-[#FFDAD6] text-[#93000A]"
+                      : profile.diet === "eggetarian"
+                        ? "bg-[#FDE6B8] text-[#7A4A00]"
+                        : "bg-[#B9EBC8] text-[#1E462E]"
+                  }`}
+                >
                   <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                  {profile.diet}
+                  {profile.diet === "nonveg"
+                    ? "Non-Veg"
+                    : profile.diet === "jain"
+                      ? "Jain"
+                      : profile.diet === "eggetarian"
+                        ? "Eggetarian"
+                        : "Veg"}
                   {profile.allergens.length > 0
                     ? ` · No ${profile.allergens.join(", ")}`
                     : ""}
