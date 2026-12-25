@@ -18,6 +18,7 @@ const PREWARM_TTL_MS = 20 * 60 * 1000; // 20 min (tokens last 30 min)
 export function VoiceDock() {
   const { getAccessToken, refreshSession } = useAuth();
   const {
+    kitchensOpen,
     voiceAvailable,
     submitVoiceUtterance,
     upsertVoiceTranscript,
@@ -82,10 +83,14 @@ export function VoiceDock() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Push-to-talk voice is currently disabled.
+            {!kitchensOpen
+              ? "Kitchens are closed (2:00 AM–10:00 AM IST) — voice ordering opens at 10:00 AM IST."
+              : "Push-to-talk voice is currently disabled."}
           </span>
           <span className="hidden text-[10px] sm:inline">
-            Text ordering is fully active.
+            {!kitchensOpen
+              ? "Order tracking & profile remain active."
+              : "Text ordering is fully active."}
           </span>
         </div>
       </div>

@@ -86,6 +86,7 @@ interface WorkspaceContextValue {
   isBootstrapping: boolean;
   isStreaming: boolean;
   voiceAvailable: boolean;
+  kitchensOpen: boolean;
   sessionDurable: boolean;
   connectionBanner: string | null;
   cancellingOrderId: string | null;
@@ -181,6 +182,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [isBootstrapping, setIsBootstrapping] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [voiceAvailable, setVoiceAvailable] = useState(false);
+  const [kitchensOpen, setKitchensOpen] = useState(true);
   const [sessionDurable, setSessionDurable] = useState(false);
   const [connectionBanner, setConnectionBanner] = useState<string | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<string | null>(null);
@@ -229,6 +231,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setPreferences(ctxResult.value.preferences);
         setContextualOptions(ctxResult.value.contextual_options);
         setVoiceAvailable(Boolean(ctxResult.value.voice_available));
+        setKitchensOpen(ctxResult.value.kitchens_open !== false);
         setSessionDurable(Boolean(ctxResult.value.session_durable));
         const restored = ctxResult.value.messages ?? [];
         if (restored.length > 0) {
@@ -989,6 +992,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isBootstrapping,
       isStreaming,
       voiceAvailable,
+      kitchensOpen,
       sessionDurable,
       connectionBanner,
       cancellingOrderId,
@@ -1016,6 +1020,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       isBootstrapping,
       isStreaming,
       voiceAvailable,
+      kitchensOpen,
       sessionDurable,
       connectionBanner,
       cancellingOrderId,

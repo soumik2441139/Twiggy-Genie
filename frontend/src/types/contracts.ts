@@ -218,6 +218,7 @@ export interface GenieContextResponse {
   preferences: Preferences | null;
   contextual_options: ContextualOptions | null;
   messages?: Array<{ role: "user" | "assistant"; text: string }>;
+  kitchens_open?: boolean;
   voice_available?: boolean;
   session_durable?: boolean;
 }

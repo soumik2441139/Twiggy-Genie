@@ -342,6 +342,12 @@ async def _fetch_preferences(
     return None
 
 
+def _are_kitchens_in_closed_window() -> bool:
+    """Official dataset kitchens run 10:00-23:00 IST and 18:00-02:00 IST (all closed 02:00-09:59 IST)."""
+    ist_hour = datetime.now(ZoneInfo("Asia/Kolkata")).hour
+    return 2 <= ist_hour < 10
+
+
 def _build_user_context(
     profile: dict[str, Any], prefs: dict[str, Any] | None = None
 ) -> str:
@@ -485,13 +491,15 @@ def create_genie_app(
                 profile_version=int(profile.get("version") or 1),
             ),
         )
+        closed_now = _are_kitchens_in_closed_window() and not (ctx_opts.eligible_dishes)
         return {
             "profile": profile,
             "cart": cart,
             "preferences": prefs,
             "contextual_options": ctx_opts.model_dump(mode="json"),
             "messages": history,
-            "voice_available": runtime.settings.is_voice_configured,
+            "kitchens_open": not closed_now,
+            "voice_available": runtime.settings.is_voice_configured and not closed_now,
             "session_durable": runtime.session_store.is_durable,
         }
 
@@ -690,6 +698,11 @@ def create_genie_app(
             raise HTTPException(
                 status_code=503,
                 detail="Voice ordering is disabled until a final Gemini Live model is configured.",
+            )
+        if _are_kitchens_in_closed_window():
+            raise HTTPException(
+                status_code=503,
+                detail="All Twiggy kitchens are closed right now (2:00 AM–10:00 AM IST). Voice ordering resumes at 10:00 AM IST.",
             )
         assert runtime.settings.gemini_live_model is not None
         mcp = runtime.make_mcp_client(token)
