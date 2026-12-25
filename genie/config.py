@@ -69,9 +69,9 @@ class GenieSettings(BaseSettings):
     voice_enabled: bool = False
     gemini_live_model: VoiceModelId | None = None
     gemini_api_key: SecretStr | None = None
-    max_steps: int = Field(default=6, ge=1, le=12)
+    max_steps: int = Field(default=8, ge=1, le=12)
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
-    turn_deadline_seconds: float = Field(default=25.0, gt=1.0, le=120.0)
+    turn_deadline_seconds: float = Field(default=45.0, gt=1.0, le=120.0)
     session_lease_ttl_seconds: int = Field(default=45, ge=15, le=300)
     session_retention_seconds: int = Field(default=86400, ge=300, le=604800)
     allowed_origins: list[str] = Field(
