@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   ChefHat,
@@ -21,6 +21,7 @@ export function AuthView() {
   const { login, signup, authNotice, clearAuthNotice } = useAuth();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [showMcpInfo, setShowMcpInfo] = useState(false);
+  const mcpSectionRef = useRef<HTMLDivElement | null>(null);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,7 +100,18 @@ export function AuthView() {
 
           <button
             type="button"
-            onClick={() => setShowMcpInfo((v) => !v)}
+            onClick={() => {
+              const next = !showMcpInfo;
+              setShowMcpInfo(next);
+              if (next) {
+                window.requestAnimationFrame(() => {
+                  mcpSectionRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "center",
+                  });
+                });
+              }
+            }}
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-4 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
             aria-expanded={showMcpInfo}
           >
@@ -175,7 +187,14 @@ export function AuthView() {
           </div>
 
           {/* Concept A · Bring Twiggy Genie to your own AI assistant (MCP) */}
-          <div className="rounded-[18px] border border-[#DFC0B7]/80 bg-[#F7F3ED] p-5">
+          <div
+            ref={mcpSectionRef}
+            className={`rounded-[18px] border bg-[#F7F3ED] p-5 transition-colors ${
+              showMcpInfo
+                ? "border-[#005685]/60 ring-2 ring-[#005685]/15"
+                : "border-[#DFC0B7]/80"
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-editorial text-base font-semibold text-[#1C1C18]">
                 Bring Twiggy Genie to your own AI assistant
