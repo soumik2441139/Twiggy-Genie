@@ -112,6 +112,9 @@ export async function connectGeminiLivePtt(
   let pttActive = false;
   const handledCalls = new Set<string>();
   const pendingCalls: Array<{ callId: string; utterance: string }> = [];
+  // Gemini Live sends `source` ("user" | "model") on `output.transcript.start`;
+  // subsequent `.delta` and `.stop` events reference it via `transcript_id`.
+  const transcriptRoles = new Map<string, "user" | "assistant">();
 
   const dispatchToolCall = async (callId: string, utterance: string) => {
     if (closed) return;
@@ -241,6 +244,22 @@ export async function connectGeminiLivePtt(
             continue;
           }
 
+          if (eventType === "output.transcript.start") {
+            const tid = String(event.transcript_id ?? "");
+            if (tid) {
+              const rawSource = String(
+                event.source ?? event.speaker ?? event.role ?? ""
+              ).toLowerCase();
+              const isUserSpeech =
+                rawSource === "user" ||
+                rawSource === "input" ||
+                rawSource === "human" ||
+                rawSource.includes("user");
+              transcriptRoles.set(tid, isUserSpeech ? "user" : "assistant");
+            }
+            continue;
+          }
+
           if (
             eventType === "output.transcript.delta" ||
             eventType === "output.transcript.stop"
@@ -252,21 +271,26 @@ export async function connectGeminiLivePtt(
                   ? event.text
                   : "";
             if (rawText) {
+              const tid = String(event.transcript_id ?? "");
               const rawSource = String(
                 event.source ?? event.speaker ?? event.role ?? ""
               ).toLowerCase();
-              const isUserSpeech =
-                rawSource === "user" ||
-                rawSource === "input" ||
-                rawSource === "human" ||
-                rawSource.includes("user");
-              const role: "user" | "assistant" = isUserSpeech
-                ? "user"
-                : "assistant";
-              const transcriptId = String(
-                event.transcript_id ??
-                  `${isUserSpeech ? "u" : "m"}_${Date.now()}`
-              );
+              let role: "user" | "assistant";
+              if (rawSource) {
+                const isUserSpeech =
+                  rawSource === "user" ||
+                  rawSource === "input" ||
+                  rawSource === "human" ||
+                  rawSource.includes("user");
+                role = isUserSpeech ? "user" : "assistant";
+                if (tid) transcriptRoles.set(tid, role);
+              } else if (tid && transcriptRoles.has(tid)) {
+                role = transcriptRoles.get(tid)!;
+              } else {
+                role = pttActive ? "user" : "assistant";
+              }
+              const transcriptId =
+                tid || `${role === "user" ? "u" : "m"}_${Date.now()}`;
               if (role === "assistant" && eventType === "output.transcript.delta") {
                 callbacks.onStatus("speaking");
               }
