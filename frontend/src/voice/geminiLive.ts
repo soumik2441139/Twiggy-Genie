@@ -252,12 +252,21 @@ export async function connectGeminiLivePtt(
                   ? event.text
                   : "";
             if (rawText) {
+              const rawSource = String(
+                event.source ?? event.speaker ?? event.role ?? ""
+              ).toLowerCase();
+              const isUserSpeech =
+                rawSource === "user" ||
+                rawSource === "input" ||
+                rawSource === "human" ||
+                rawSource.includes("user");
+              const role: "user" | "assistant" = isUserSpeech
+                ? "user"
+                : "assistant";
               const transcriptId = String(
                 event.transcript_id ??
-                  `${event.source === "user" ? "u" : "m"}_${Date.now()}`
+                  `${isUserSpeech ? "u" : "m"}_${Date.now()}`
               );
-              const role: "user" | "assistant" =
-                event.source === "user" ? "user" : "assistant";
               if (role === "assistant" && eventType === "output.transcript.delta") {
                 callbacks.onStatus("speaking");
               }
