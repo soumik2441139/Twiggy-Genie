@@ -1350,3 +1350,25 @@ def test_search_restaurants_strips_hallucinated_city_from_dish_name() -> None:
         [call], mem, user_text="हैदराबाद में बिरयानी दिखाओ"
     )
     assert allowed_explicit[0].arguments["city"] == "Hyderabad"
+
+
+def test_grounded_catalogue_guard_blocks_invented_restaurant_lists() -> None:
+    """When MCP returned 0 restaurants, invented numbered restaurant lists are blocked in code."""
+    from genie.orchestrator import enforce_grounded_catalogue_reply
+
+    fake_list = (
+        "### Popular Restaurants in Bengaluru\n"
+        "**1. Dosa Place**\n- **Cuisine:** South Indian\n"
+        "**2. Biscuit Dosa**\n- **Highlights:** Opens around 8:00 AM"
+    )
+    blocked = enforce_grounded_catalogue_reply(
+        fake_list, has_verified_catalogue_results=False
+    )
+    assert "Dosa Place" not in blocked
+    assert "10:00 AM IST" in blocked
+
+    # When MCP actually returned restaurants, the formatted list is allowed through untouched.
+    assert (
+        enforce_grounded_catalogue_reply(fake_list, has_verified_catalogue_results=True)
+        == fake_list
+    )

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   AlertCircle,
   ArrowUp,
@@ -27,6 +34,81 @@ function timeOfDayGreeting(hour: number | undefined): string {
   if (hour < 12) return "Good morning";
   if (hour < 17) return "Good afternoon";
   return "Good evening";
+}
+
+function renderInlineMarkdown(text: string): ReactNode[] {
+  // Pure React inline formatter (**bold**, *italic*, `code`) — zero HTML injection risk.
+  const nodes: ReactNode[] = [];
+  const pattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith("**") && token.endsWith("**")) {
+      nodes.push(
+        <strong key={key++} className="font-semibold">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith("*") && token.endsWith("*")) {
+      nodes.push(
+        <em key={key++} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    } else if (token.startsWith("`") && token.endsWith("`")) {
+      nodes.push(
+        <code
+          key={key++}
+          className="font-concierge-mono rounded bg-[#F1EDE7] px-1 py-0.5 text-[0.9em]"
+        >
+          {token.slice(1, -1)}
+        </code>
+      );
+    }
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function FormattedMessage({ text }: { text: string }) {
+  const lines = text.split("\n");
+  return (
+    <div className="space-y-1.5">
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) {
+          return <div key={idx} className="h-1" />;
+        }
+        const headingMatch = /^#{1,3}\s+(.+)$/.exec(trimmed);
+        if (headingMatch) {
+          return (
+            <p key={idx} className="font-editorial text-sm font-semibold">
+              {renderInlineMarkdown(headingMatch[1])}
+            </p>
+          );
+        }
+        const bulletMatch = /^[-*•]\s+(.+)$/.exec(trimmed);
+        if (bulletMatch) {
+          return (
+            <div key={idx} className="flex items-start gap-2 pl-1">
+              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60" />
+              <span className="flex-1">{renderInlineMarkdown(bulletMatch[1])}</span>
+            </div>
+          );
+        }
+        return <p key={idx}>{renderInlineMarkdown(line)}</p>;
+      })}
+    </div>
+  );
 }
 
 export function ChatPane() {
@@ -246,9 +328,9 @@ export function ChatPane() {
                         </div>
                       </div>
                     ) : msg.text ? (
-                      <p className="whitespace-pre-wrap leading-relaxed">
-                        {msg.text}
-                      </p>
+                      <div className="leading-relaxed">
+                        <FormattedMessage text={msg.text} />
+                      </div>
                     ) : (
                       !isUser &&
                       isStreaming && (

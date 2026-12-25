@@ -45,6 +45,8 @@ SYSTEM_PROMPT = (
     "Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune. "
     "NEVER invent unsupported cities (such as Kolkata or Ahmedabad) and NEVER claim that any of these 6 supported cities is unserved. "
     "If search_restaurants returns an empty list for one of these 6 cities, explain clearly that no matching restaurants are currently open at this IST hour or within the requested dish/budget filter — never say delivery is unavailable in that city. "
+    "Factual Twiggy schedule: daytime restaurants open at 10:00 AM IST (10:00–23:00 IST) and late-night restaurants run 6:00 PM–2:00 AM IST; between 2:00 AM and 10:00 AM IST all restaurants are closed. "
+    "STRICT ANTI-HALLUCINATION RULE: NEVER invent, guess, or name ANY restaurant, dish, price, or opening hour from general knowledge — ONLY mention restaurants and dishes explicitly returned by MCP tools in this session. "
     "ALWAYS omit city on search_restaurants (so the server uses the user's authenticated profile city) unless the user explicitly names a different city — NEVER guess a city from a dish name (e.g., never pass city='Hyderabad' just because the user asked for biryani). "
     "Understand English, Hindi, and Hinglish naturally, and reply in the user's preferred language. "
     "Use ONLY the provided 8 MCP tools for all discovery, menu, cart, preview, checkout, tracking, and cancellation actions. "
@@ -121,6 +123,35 @@ def enforce_safe_constraint_reply(text: str) -> str:
     """Block any LLM reply that suggests relaxing or removing allergen or dietary restrictions."""
     if text and _UNSAFE_RELAX_ADVICE.search(text):
         return _SAFE_NO_MATCH_FALLBACK
+    return text
+
+
+_UNGROUNDED_LIST_PATTERN = re.compile(
+    r"(?:^|\n)\s*(?:\*{0,2})1\.\s+.+?(?:\n|$).*?(?:^|\n)\s*(?:\*{0,2})2\.\s+",
+    re.DOTALL,
+)
+_RESTAURANT_OR_HOURS_PATTERN = re.compile(
+    r"\b(?:cuisine|specialt|dosa|biryani|opens?\s+(?:at|around)|restaurant|रेस्टोरेंट|खुल|व्यंजन|ब्रांच)\b",
+    re.IGNORECASE,
+)
+
+
+def enforce_grounded_catalogue_reply(
+    text: str, *, has_verified_catalogue_results: bool
+) -> str:
+    """Prevent the model from inventing fake restaurant lists when MCP returned 0 restaurants."""
+    if has_verified_catalogue_results or not text:
+        return text
+    if _UNGROUNDED_LIST_PATTERN.search(text) and _RESTAURANT_OR_HOURS_PATTERN.search(
+        text
+    ):
+        ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%I:%M %p IST")
+        return (
+            f"No Twiggy restaurants are currently open (current time: {ist_now}). "
+            "Daytime restaurants on Twiggy open at **10:00 AM IST** (10:00 AM–11:00 PM IST), "
+            "and late-night restaurants run **6:00 PM–2:00 AM IST**. "
+            "I only show verified restaurants from Twiggy's live catalogue, so please check back at 10:00 AM IST!"
+        )
     return text
 
 
@@ -579,6 +610,7 @@ class GenieOrchestrator:
         ambiguous = False
         unresolved_discovery = False
         mutated_cart = False
+        has_verified_catalogue_results = False
         placed_order_id: str | None = None
         final_text = ""
 
@@ -732,8 +764,9 @@ class GenieOrchestrator:
                 )
                 break
 
-            clean_resp_text = enforce_safe_constraint_reply(
-                redact_sensitive_text(resp.text)
+            clean_resp_text = enforce_grounded_catalogue_reply(
+                enforce_safe_constraint_reply(redact_sensitive_text(resp.text)),
+                has_verified_catalogue_results=has_verified_catalogue_results,
             )
             memory.append(
                 Message(
@@ -860,17 +893,18 @@ class GenieOrchestrator:
                             tc.name == "search_restaurants"
                             and not (data.get("restaurants") or [])
                         ) or (tc.name == "get_menu" and not (data.get("items") or []))
+                        if not empty_results:
+                            has_verified_catalogue_results = True
                         if empty_results and isinstance(res.payload, dict):
                             ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime(
                                 "%I:%M %p IST"
                             )
                             res.payload["safety_note"] = (
                                 f"No open matching restaurants or dishes right now (current time: {ist_now}). "
+                                "Factual Twiggy hours: daytime restaurants open at 10:00 AM IST (10:00-23:00 IST) and late-night spots run 6:00 PM-2:00 AM IST. "
                                 "Twiggy serves Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune — "
-                                "NEVER claim one of those 6 cities is unserved and NEVER invent other cities (like Kolkata or Ahmedabad). "
-                                "Explain honestly that matching restaurants are currently closed at this hour or outside the budget/dish filter. "
-                                "Keep all allergen and dietary/Jain restrictions strictly enforced; NEVER suggest relaxing or removing them — "
-                                "only suggest a higher budget, another dish/cuisine, or checking back during open hours."
+                                "NEVER invent fake restaurant names or opening hours, NEVER claim one of those 6 cities is unserved, and NEVER invent other cities. "
+                                "Keep all allergen and dietary/Jain restrictions strictly enforced; NEVER suggest relaxing or removing them."
                             )
                         r_status = (data.get("restaurant_resolution") or {}).get(
                             "status"
