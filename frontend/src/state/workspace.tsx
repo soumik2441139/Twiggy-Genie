@@ -619,14 +619,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           throw new ApiError(401, "UNAUTHORIZED", "Please sign in to continue.");
         }
 
-        await genieApi.streamChat({
-          token,
-          body: {
-            message: text,
-            approved_confirmation_id: options?.approvedConfirmationId ?? null,
-          },
-          signal: controller.signal,
-          onFrame: (frame) => {
+        const runStream = (activeToken: string) =>
+          genieApi.streamChat({
+            token: activeToken,
+            body: {
+              message: text,
+              approved_confirmation_id: options?.approvedConfirmationId ?? null,
+            },
+            signal: controller.signal,
+            onFrame: (frame) => {
             let payload: Record<string, unknown>;
             try {
               payload = JSON.parse(frame.data) as Record<string, unknown>;
@@ -818,6 +819,24 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
           },
         });
+
+        try {
+          await runStream(token);
+        } catch (streamErr) {
+          if (
+            streamErr instanceof SseHttpError &&
+            streamErr.status === 401 &&
+            !controller.signal.aborted
+          ) {
+            const refreshed = await refreshSession();
+            if (!refreshed) {
+              throw streamErr;
+            }
+            await runStream(refreshed);
+          } else {
+            throw streamErr;
+          }
+        }
       } catch (err) {
         if (controller.signal.aborted) {
           setMessages((prev) =>
@@ -913,13 +932,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!token) {
         throw new ApiError(401, "UNAUTHORIZED", "Please sign in to continue.");
       }
-      const reply = await genieApi.sendVoiceTurn(token, {
+      const turnBody = {
         voice_session_id: voiceSessionId,
         utterance_id: utteranceId,
         utterance,
         is_final: true,
         is_background_speech: false,
-      });
+      };
+      let reply: AgentReply;
+      try {
+        reply = await genieApi.sendVoiceTurn(token, turnBody);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          const refreshed = await refreshSession();
+          if (!refreshed) throw err;
+          reply = await genieApi.sendVoiceTurn(refreshed, turnBody);
+        } else {
+          throw err;
+        }
+      }
       if (reply.ignored) {
         return reply;
       }
@@ -968,7 +999,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!token) {
           throw new ApiError(401, "UNAUTHORIZED", "Please sign in again.");
         }
-        const updated = await commerceApi.cancelOrder(token, orderId);
+        let updated: OrderView;
+        try {
+          updated = await commerceApi.cancelOrder(token, orderId);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            const refreshed = await refreshSession();
+            if (!refreshed) throw err;
+            updated = await commerceApi.cancelOrder(refreshed, orderId);
+          } else {
+            throw err;
+          }
+        }
         setOrders((prev) =>
           prev.map((o) => (o.order_id === orderId ? updated : o))
         );
