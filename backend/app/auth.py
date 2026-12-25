@@ -209,6 +209,52 @@ class Auth:
                 )
             return self._session_tokens(*self._new_session(session, user))
 
+    def verify_login_user_id(self, email_raw: str, password_raw: str, ip: str) -> str:
+        """Verify email/password for OAuth authorization without issuing tokens yet."""
+        email = email_raw.strip().casefold()
+        self.rate("login-ip", ip, 20)
+        self.rate("login-account", email, 8)
+        with self.db.transaction() as session:
+            user = session.scalar(
+                select(User).where(User.email == email, User.evaluation.is_(False))
+            )
+            hashed = (user.password_hash if user else None) or self.dummy_hash
+            try:
+                self.passwords.verify(hashed, password_raw)
+            except VerificationError:
+                raise unauthorized() from None
+            if user is None:
+                raise unauthorized()
+            if self.passwords.check_needs_rehash(hashed):
+                user.password_hash = self.passwords.hash(password_raw)
+            return user.id
+
+    def create_demo_user_id(self, data: EvalProfileInput, ip: str) -> str:
+        """Create an isolated evaluation user for OAuth demo guest login."""
+        if not self.settings.eval_enabled:
+            raise DomainError(
+                "NOT_FOUND", "Evaluation token issuance is disabled.", 404
+            )
+        self.rate("eval-ip", ip, self.settings.eval_per_minute)
+        self.rate("eval-global", "global", self.settings.eval_global_per_minute)
+        with self.db.transaction() as session:
+            user = self.make_user(session, data, evaluation=True)
+            return user.id
+
+    def issue_oauth_tokens(self, user_id: str) -> tuple[str, str | None, int]:
+        """Issue an AuthSession access/refresh pair after PKCE verification."""
+        with self.db.transaction() as session:
+            user = session.get(User, user_id)
+            if user is None:
+                raise unauthorized()
+            access, refresh = self._new_session(session, user)
+            expires_in = (
+                self.settings.eval_token_seconds
+                if user.evaluation
+                else self.settings.access_token_seconds
+            )
+            return access, refresh, expires_in
+
     def evaluation(self, data: EvalProfileInput, ip: str) -> EvalToken:
         if not self.settings.eval_enabled:
             raise DomainError(
