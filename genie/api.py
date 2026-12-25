@@ -19,6 +19,7 @@ from secrets import token_bytes, token_urlsafe
 from time import monotonic
 from typing import Annotated, Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -684,12 +685,39 @@ def create_genie_app(
             runtime.get_preferences(token),
         )
         user_id = str(profile["id"])
+        profile_version = int(profile.get("version") or 1)
         if not runtime.settings.is_voice_configured:
             raise HTTPException(
                 status_code=503,
                 detail="Voice ordering is disabled until a final Gemini Live model is configured.",
             )
         assert runtime.settings.gemini_live_model is not None
+        mcp = runtime.make_mcp_client(token)
+        cart, recent_msgs = await asyncio.gather(
+            mcp.read_cart(),
+            runtime.session_store.read_messages(
+                user_id=user_id, profile_version=profile_version
+            ),
+        )
+        ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%I:%M %p IST")
+        ctx_parts = [
+            "<user_context>",
+            f"current_time_ist={ist_now}",
+            _build_user_context(profile, prefs),
+        ]
+        if isinstance(cart, dict) and (cart.get("items") or []):
+            items_brief = ", ".join(
+                f"{it.get('quantity', 1)}x {it.get('name', 'item')}"
+                for it in (cart.get("items") or [])[:6]
+            )
+            total_inr = int(cart.get("total_minor") or 0) / 100
+            ctx_parts.append(f"current_cart={items_brief} (total ₹{total_inr:.2f})")
+        if recent_msgs:
+            tail = " | ".join(
+                f"{m['role']}: {m['text'][:120]}" for m in recent_msgs[-4:]
+            )
+            ctx_parts.append(f"recent_chat_context={tail}")
+        ctx_parts.append("</user_context>")
         vsid = runtime.issue_voice_session_id(user_id)
         try:
             cfg = VoiceSessionConfig(model_id=runtime.settings.gemini_live_model)
@@ -697,7 +725,7 @@ def create_genie_app(
                 runtime.settings,
                 cfg,
                 voice_session_id=vsid,
-                user_context=_build_user_context(profile, prefs),
+                user_context="\n".join(ctx_parts),
             )
         except VoiceConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
