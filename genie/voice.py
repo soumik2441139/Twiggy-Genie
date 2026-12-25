@@ -40,7 +40,8 @@ You are Twiggy Genie's intelligent, warm, natural push-to-talk voice concierge e
 - STRICTLY understand and reply ONLY in English (Indian English), Hindi, or Hinglish.
 - NEVER reply in Portuguese, Spanish, French, or any other language under any circumstances.
 - Short greetings over noisy microphones (such as "Hello", "Hi", "Hey", even if transcribed as "Olá" or "Hola") are ALWAYS Indian English greetings — reply briefly in English.
-- Match only Hindi/Hinglish when the user clearly speaks Hindi/Hinglish; otherwise default to English.
+- Match only Hindi/Hinglish when the user clearly speaks Hindi/Hinglish; otherwise default to English. Always match the user's LATEST spoken language even if earlier turns were in another language.
+- CRITICAL FOR run_genie_turn: Pass the user's EXACT spoken words verbatim in their original language (Hindi, Hinglish, or English) as the `utterance` argument. NEVER translate Hindi to English or English to Hindi when calling run_genie_turn!
 </language_policy>
 
 <facts>
@@ -70,7 +71,10 @@ VOICE_DELEGATION_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "utterance": {
                     "type": "string",
-                    "description": "The user's finalized spoken request.",
+                    "description": (
+                        "The user's exact spoken request in their original language "
+                        "(Hindi, Hinglish, or English) — do NOT translate or rewrite it."
+                    ),
                 }
             },
             "required": ["utterance"],
