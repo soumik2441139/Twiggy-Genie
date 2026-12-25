@@ -53,6 +53,14 @@ export function VoiceDock() {
   };
 
   useEffect(() => {
+    if (!voiceAvailable && clientRef.current) {
+      void clientRef.current.close();
+      clientRef.current = null;
+      setStatus("idle");
+    }
+  }, [voiceAvailable]);
+
+  useEffect(() => {
     // Warm-prefetch both the @google/genai bundle and the ephemeral voice session
     // token in the background after login so clicking Enable Voice connects in ~1s.
     if (!voiceAvailable) return;
