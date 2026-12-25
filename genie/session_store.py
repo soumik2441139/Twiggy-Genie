@@ -214,6 +214,8 @@ class SessionStore(Protocol):
         self, *, user_id: str, profile_version: int
     ) -> list[dict[str, str]]: ...
 
+    async def clear_session(self, *, user_id: str) -> None: ...
+
     async def cleanup_expired(self) -> int: ...
 
 
@@ -372,6 +374,10 @@ class InMemorySessionStore:
                 for m in mem.messages
                 if m.role in ("user", "assistant") and m.text.strip()
             ]
+
+    async def clear_session(self, *, user_id: str) -> None:
+        async with self._lock:
+            self._rows.pop(user_id, None)
 
 
 class PostgresSessionStore:
@@ -711,3 +717,19 @@ class PostgresSessionStore:
         return await asyncio.to_thread(
             self._read_messages_sync, user_id, profile_version
         )
+
+    def _clear_sync(self, user_id: str) -> None:
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    "DELETE FROM genie_sessions WHERE user_id = %s",
+                    (user_id,),
+                )
+                conn.commit()
+        except Exception as exc:
+            raise SessionStorageError(
+                f"Durable session reset failed: {type(exc).__name__}"
+            ) from exc
+
+    async def clear_session(self, *, user_id: str) -> None:
+        await asyncio.to_thread(self._clear_sync, user_id)

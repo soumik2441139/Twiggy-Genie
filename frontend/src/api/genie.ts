@@ -16,6 +16,13 @@ export const genieApi = {
     });
   },
 
+  resetSession(token: string): Promise<{ status: string }> {
+    return requestJson<{ status: string }>(`${GENIE_API_URL}/api/genie/session/reset`, {
+      method: "POST",
+      token,
+    });
+  },
+
   createVoiceSession(token: string): Promise<LiveInteractionCredentials> {
     return requestJson<LiveInteractionCredentials>(
       `${GENIE_API_URL}/api/genie/voice/session`,

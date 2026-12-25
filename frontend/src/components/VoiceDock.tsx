@@ -11,6 +11,9 @@ import { genieApi } from "../api/genie";
 import { useAuth } from "../state/auth";
 import { useWorkspace } from "../state/workspace";
 import type { ActiveVoiceClient, VoiceClientStatus } from "../voice/geminiLive";
+import type { LiveInteractionCredentials } from "../types/contracts";
+
+const PREWARM_TTL_MS = 20 * 60 * 1000; // 20 min (tokens last 30 min)
 
 export function VoiceDock() {
   const { getAccessToken, refreshSession } = useAuth();
@@ -26,16 +29,39 @@ export function VoiceDock() {
 
   const clientRef = useRef<ActiveVoiceClient | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const prewarmedRef = useRef<{
+    promise: Promise<LiveInteractionCredentials>;
+    createdAt: number;
+  } | null>(null);
+
+  const triggerPrewarm = () => {
+    const token = getAccessToken();
+    if (!token || !voiceAvailable) return;
+    if (
+      prewarmedRef.current &&
+      Date.now() - prewarmedRef.current.createdAt < PREWARM_TTL_MS
+    ) {
+      return;
+    }
+    const p = genieApi.createVoiceSession(token).catch((err) => {
+      prewarmedRef.current = null;
+      throw err;
+    });
+    prewarmedRef.current = { promise: p, createdAt: Date.now() };
+    void p.catch(() => {});
+  };
 
   useEffect(() => {
-    // Warm-prefetch the voice bundle in the background once the workspace is idle
-    // so clicking "Enable Push-to-Talk Voice" has zero JS download delay.
+    // Warm-prefetch both the @google/genai bundle and the ephemeral voice session
+    // token in the background after login so clicking Enable Voice connects in ~1s.
     if (!voiceAvailable) return;
     const timer = window.setTimeout(() => {
       void import("../voice/geminiLive").catch(() => {});
       void import("@google/genai").catch(() => {});
-    }, 1500);
+      triggerPrewarm();
+    }, 1200);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceAvailable]);
 
   useEffect(() => {
@@ -77,7 +103,14 @@ export function VoiceDock() {
       if (!audioRef.current) {
         throw new Error("Audio playback element is unavailable.");
       }
-      const credsPromise = genieApi.createVoiceSession(token);
+      const cached = prewarmedRef.current;
+      let credsPromise: Promise<LiveInteractionCredentials>;
+      if (cached && Date.now() - cached.createdAt < PREWARM_TTL_MS) {
+        credsPromise = cached.promise;
+        prewarmedRef.current = null;
+      } else {
+        credsPromise = genieApi.createVoiceSession(token);
+      }
       const { connectGeminiLivePtt } = await import("../voice/geminiLive");
       const client = await connectGeminiLivePtt(
         credsPromise,
@@ -118,6 +151,8 @@ export function VoiceDock() {
     clientRef.current = null;
     setError(null);
     setStatus("idle");
+    // Re-warm a fresh token quietly so the next voice session connects fast too.
+    window.setTimeout(() => triggerPrewarm(), 1500);
   }
 
   const isConnected =

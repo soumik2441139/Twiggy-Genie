@@ -3,6 +3,7 @@ import { Loader2, X } from "lucide-react";
 import { AuthView } from "./components/AuthView";
 import { CartPanel } from "./components/CartPanel";
 import { ChatPane } from "./components/ChatPane";
+import { ChatsDrawer } from "./components/ChatsDrawer";
 import { ContextBanner } from "./components/ContextBanner";
 import { GroupOrderDrawer } from "./components/GroupOrderDrawer";
 import { OrdersDrawer } from "./components/OrdersDrawer";
@@ -17,6 +18,7 @@ function AuthenticatedWorkspace() {
       ? new URLSearchParams(window.location.search).get("group_invite")
       : null;
 
+  const [chatsOpen, setChatsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(Boolean(initialInvite));
@@ -26,6 +28,7 @@ function AuthenticatedWorkspace() {
     <WorkspaceProvider>
       <div className="flex h-full flex-col bg-[#FDF9F3] text-[#1C1C18]">
         <TopHeader
+          onOpenChats={() => setChatsOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenOrders={() => setOrdersOpen(true)}
           onOpenGroup={() => setGroupOpen(true)}
@@ -73,6 +76,7 @@ function AuthenticatedWorkspace() {
           </div>
         )}
 
+        <ChatsDrawer open={chatsOpen} onClose={() => setChatsOpen(false)} />
         <ProfileDrawer
           open={profileOpen}
           onClose={() => setProfileOpen(false)}

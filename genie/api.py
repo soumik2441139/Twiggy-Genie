@@ -494,6 +494,18 @@ def create_genie_app(
             "session_durable": runtime.session_store.is_durable,
         }
 
+    @app.post("/api/genie/session/reset")
+    async def reset_session(
+        token: str = Depends(require_bearer),
+    ) -> dict[str, str]:
+        """Reset active Genie chat context for New Chat without touching orders or preferences."""
+        profile = await runtime.get_profile(token)
+        try:
+            await runtime.session_store.clear_session(user_id=str(profile["id"]))
+        except SessionStorageError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
+        return {"status": "reset"}
+
     @app.post("/api/genie/chat/stream")
     async def chat_stream(
         body: ChatTurnRequest,

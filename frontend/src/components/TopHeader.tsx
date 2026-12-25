@@ -2,6 +2,7 @@ import {
   ClipboardList,
   LogOut,
   MapPin,
+  MessageSquare,
   ShieldCheck,
   ShoppingBag,
   SlidersHorizontal,
@@ -17,6 +18,7 @@ import {
 } from "../types/contracts";
 
 interface TopHeaderProps {
+  onOpenChats: () => void;
   onOpenProfile: () => void;
   onOpenOrders: () => void;
   onOpenGroup: () => void;
@@ -24,6 +26,7 @@ interface TopHeaderProps {
 }
 
 export function TopHeader({
+  onOpenChats,
   onOpenProfile,
   onOpenOrders,
   onOpenGroup,
@@ -91,6 +94,15 @@ export function TopHeader({
                 · {formatInr(cart.total_minor)}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenChats}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+          >
+            <MessageSquare className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
+            <span className="hidden sm:inline">Chats</span>
           </button>
 
           <button

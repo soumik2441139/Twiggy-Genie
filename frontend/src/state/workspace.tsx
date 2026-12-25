@@ -66,8 +66,18 @@ const STATUS_ANNOUNCEMENTS: Record<OrderStatus, string> = {
   CANCELLED: "Your order has been cancelled.",
 };
 
+export interface SavedChatThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+  archived: boolean;
+  messages: ChatMessage[];
+}
+
 interface WorkspaceContextValue {
   messages: ChatMessage[];
+  threads: SavedChatThread[];
+  activeThreadId: string;
   cart: CartView | null;
   preferences: Preferences | null;
   contextualOptions: ContextualOptions | null;
@@ -94,6 +104,10 @@ interface WorkspaceContextValue {
     text: string,
     isDelta: boolean
   ) => void;
+  startNewChat: () => Promise<void>;
+  selectThread: (threadId: string) => void;
+  toggleArchiveThread: (threadId: string) => void;
+  deleteThreadFrontendOnly: (threadId: string) => void;
   stopStreaming: () => void;
   cancelOrder: (orderId: string) => Promise<void>;
   refreshAuthoritativeState: () => Promise<void>;
@@ -106,11 +120,47 @@ function nextId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function threadsStorageKey(userId: string): string {
+  return `twiggy_genie_threads_${userId}`;
+}
+
+function readStoredThreads(userId: string): SavedChatThread[] {
+  try {
+    const raw = window.localStorage.getItem(threadsStorageKey(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedChatThread[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredThreads(userId: string, threads: SavedChatThread[]): void {
+  try {
+    window.localStorage.setItem(
+      threadsStorageKey(userId),
+      JSON.stringify(threads.slice(0, 30))
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function deriveThreadTitle(messages: ChatMessage[]): string {
+  const firstUser = messages.find((m) => m.role === "user" && m.text.trim());
+  const raw = (firstUser?.text ?? "Conversation").trim().replace(/\s+/g, " ");
+  return raw.length > 48 ? `${raw.slice(0, 48)}…` : raw;
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { status, profile, getAccessToken, refreshSession, withFreshTokenRead } =
     useAuth();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [threads, setThreads] = useState<SavedChatThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>(() =>
+    nextId("chat")
+  );
   const [cart, setCart] = useState<CartView | null>(null);
   const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [contextualOptions, setContextualOptions] =
@@ -231,6 +281,110 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [status, profile?.id, refreshAuthoritativeState, stopAllOrderStreams]);
+
+  // Load saved local chat threads when user signs in
+  useEffect(() => {
+    if (status === "authenticated" && profile?.id) {
+      setThreads(readStoredThreads(profile.id));
+    } else {
+      setThreads([]);
+    }
+  }, [status, profile?.id]);
+
+  // Auto-persist active non-empty thread into localStorage (frontend history only)
+  useEffect(() => {
+    if (status !== "authenticated" || !profile?.id || messages.length === 0) {
+      return;
+    }
+    const uid = profile.id;
+    const nowIso = new Date().toISOString();
+    setThreads((prev) => {
+      const title = deriveThreadTitle(messages);
+      const idx = prev.findIndex((t) => t.id === activeThreadId);
+      let next: SavedChatThread[];
+      if (idx >= 0) {
+        next = [...prev];
+        next[idx] = {
+          ...next[idx],
+          title,
+          updatedAt: nowIso,
+          messages,
+        };
+      } else {
+        next = [
+          {
+            id: activeThreadId,
+            title,
+            updatedAt: nowIso,
+            archived: false,
+            messages,
+          },
+          ...prev,
+        ];
+      }
+      writeStoredThreads(uid, next);
+      return next;
+    });
+  }, [status, profile?.id, activeThreadId, messages]);
+
+  const startNewChat = useCallback(async () => {
+    chatAbortRef.current?.abort();
+    setMessages([]);
+    setPendingConfirmation(null);
+    setActiveThreadId(nextId("chat"));
+    const token = getAccessToken() ?? (await refreshSession());
+    if (token) {
+      try {
+        await genieApi.resetSession(token);
+      } catch {
+        // Best-effort backend session reset; local new chat is already ready
+      }
+    }
+  }, [getAccessToken, refreshSession]);
+
+  const selectThread = useCallback(
+    (threadId: string) => {
+      const found = threads.find((t) => t.id === threadId);
+      if (!found) return;
+      chatAbortRef.current?.abort();
+      setActiveThreadId(found.id);
+      setMessages(found.messages);
+      setPendingConfirmation(null);
+    },
+    [threads]
+  );
+
+  const toggleArchiveThread = useCallback(
+    (threadId: string) => {
+      if (!profile?.id) return;
+      const uid = profile.id;
+      setThreads((prev) => {
+        const next = prev.map((t) =>
+          t.id === threadId ? { ...t, archived: !t.archived } : t
+        );
+        writeStoredThreads(uid, next);
+        return next;
+      });
+    },
+    [profile?.id]
+  );
+
+  const deleteThreadFrontendOnly = useCallback(
+    (threadId: string) => {
+      if (!profile?.id) return;
+      const uid = profile.id;
+      setThreads((prev) => {
+        const next = prev.filter((t) => t.id !== threadId);
+        writeStoredThreads(uid, next);
+        return next;
+      });
+      if (threadId === activeThreadId) {
+        setMessages([]);
+        setActiveThreadId(nextId("chat"));
+      }
+    },
+    [profile?.id, activeThreadId]
+  );
 
   // Invalidate pending confirmation whenever profile version changes
   useEffect(() => {
@@ -780,6 +934,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       messages,
+      threads,
+      activeThreadId,
       cart,
       preferences,
       contextualOptions,
@@ -794,6 +950,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       sendMessage,
       submitVoiceUtterance,
       upsertVoiceTranscript,
+      startNewChat,
+      selectThread,
+      toggleArchiveThread,
+      deleteThreadFrontendOnly,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,
@@ -801,6 +961,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }),
     [
       messages,
+      threads,
+      activeThreadId,
       cart,
       preferences,
       contextualOptions,
@@ -815,6 +977,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       sendMessage,
       submitVoiceUtterance,
       upsertVoiceTranscript,
+      startNewChat,
+      selectThread,
+      toggleArchiveThread,
+      deleteThreadFrontendOnly,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,
