@@ -738,9 +738,8 @@ export function GroupOrderDrawer({
                       setGroup(null);
                       setShareToken(null);
                       setPreview(null);
+                      setSearchQuery("");
                       setSearchResults([]);
-                      setMenuDishes([]);
-                      setSelectedRest(null);
                       setError(null);
                     }}
                     className="rounded-full bg-[#972B07] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#B8431F]"
@@ -765,9 +764,8 @@ export function GroupOrderDrawer({
                             setGroup(null);
                             setShareToken(null);
                             setPreview(null);
+                            setSearchQuery("");
                             setSearchResults([]);
-                            setMenuDishes([]);
-                            setSelectedRest(null);
                           } catch (err) {
                             setError(
                               err instanceof Error
