@@ -468,12 +468,13 @@ export function GroupOrderDrawer({
                       {group.restaurant?.name ?? "Choose any restaurant to begin"}
                     </p>
                     <p className="font-concierge-mono text-[10px] text-[#58423B]">
-                      Status: {group.status} · v{group.version} · Total{" "}
+                      Status: {group.status} · Total{" "}
                       {formatInr(group.total_minor)}
                     </p>
                   </div>
                   <span className="rounded-full bg-[#B9EBC8] px-2.5 py-0.5 text-[11px] font-medium text-[#1E462E]">
-                    {group.members.length} members
+                    {group.members.length}{" "}
+                    {group.members.length === 1 ? "member" : "members"}
                   </span>
                 </div>
 
@@ -509,7 +510,11 @@ export function GroupOrderDrawer({
                       className="rounded-full border border-[#DFC0B7]/80 bg-[#FDF9F3] px-2.5 py-0.5 text-[11px] text-[#1C1C18]"
                     >
                       {m.display_label}
-                      {m.is_host ? " (Host)" : ""} ·{" "}
+                      {m.is_host &&
+                      m.display_label.trim().toLowerCase() !== "host"
+                        ? " (Host)"
+                        : ""}{" "}
+                      ·{" "}
                       <span className="font-concierge-mono">
                         {formatInr(m.subtotal_minor)}
                       </span>
