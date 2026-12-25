@@ -111,10 +111,66 @@ export async function connectGeminiLivePtt(
   let closed = false;
   let pttActive = false;
   const handledCalls = new Set<string>();
+  const pendingCalls: Array<{ callId: string; utterance: string }> = [];
+
+  const dispatchToolCall = async (callId: string, utterance: string) => {
+    if (closed) return;
+    if (!utterance) {
+      await session.send({
+        event_type: "function_result",
+        call_id: callId,
+        name: "run_genie_turn",
+        is_error: false,
+        result: {
+          spoken_reply: "I didn't catch that. Please hold to speak again.",
+        },
+      });
+      return;
+    }
+
+    callbacks.onError("");
+    callbacks.onStatus("processing");
+    const safeCallSuffix = callId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-40);
+    const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
+    try {
+      const spokenReply = await callbacks.onDelegateUtterance(
+        utterance,
+        utteranceId
+      );
+      callbacks.onStatus("speaking");
+      await session.send({
+        event_type: "function_result",
+        call_id: callId,
+        name: "run_genie_turn",
+        is_error: false,
+        result: { spoken_reply: spokenReply },
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Genie could not complete that voice request.";
+      callbacks.onError(msg);
+      await session.send({
+        event_type: "function_result",
+        call_id: callId,
+        name: "run_genie_turn",
+        is_error: true,
+        result: { spoken_reply: msg },
+      });
+    } finally {
+      if (!closed && !pttActive) {
+        callbacks.onStatus("ready");
+      }
+    }
+  };
 
   const setPushToTalkActive = (active: boolean) => {
     if (closed) return;
     pttActive = active;
+    // Mute agent playback while user is actively holding the mic so she never
+    // talks over a mid-sentence pause; unmute and flush any queued turn on release.
+    audioElement.muted = active;
     for (const track of mediaStream.getAudioTracks()) {
       track.enabled = active;
     }
@@ -122,6 +178,11 @@ export async function connectGeminiLivePtt(
       transport.setAudioEnabled(active);
     }
     callbacks.onStatus(active ? "recording" : "ready");
+    if (!active && pendingCalls.length > 0) {
+      const batch = pendingCalls.splice(0, pendingCalls.length);
+      const latest = batch[batch.length - 1];
+      void dispatchToolCall(latest.callId, latest.utterance);
+    }
   };
 
   const interruptPlayback = () => {
@@ -227,56 +288,12 @@ export async function connectGeminiLivePtt(
 
             const args = (event.arguments ?? {}) as Record<string, unknown>;
             const utterance = String(args.utterance ?? "").trim();
-            if (!utterance) {
-              await session.send({
-                event_type: "function_result",
-                call_id: callId,
-                name: "run_genie_turn",
-                is_error: false,
-                result: {
-                  spoken_reply: "I didn't catch that. Please hold to speak again.",
-                },
-              });
+            if (pttActive) {
+              // User is still holding Hold to Speak — wait until release before replying.
+              pendingCalls.push({ callId, utterance });
               continue;
             }
-
-            callbacks.onError("");
-            callbacks.onStatus("processing");
-            const safeCallSuffix = callId
-              .replace(/[^a-zA-Z0-9_-]/g, "")
-              .slice(-40);
-            const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
-            try {
-              const spokenReply = await callbacks.onDelegateUtterance(
-                utterance,
-                utteranceId
-              );
-              callbacks.onStatus("speaking");
-              await session.send({
-                event_type: "function_result",
-                call_id: callId,
-                name: "run_genie_turn",
-                is_error: false,
-                result: { spoken_reply: spokenReply },
-              });
-            } catch (err) {
-              const msg =
-                err instanceof Error
-                  ? err.message
-                  : "Genie could not complete that voice request.";
-              callbacks.onError(msg);
-              await session.send({
-                event_type: "function_result",
-                call_id: callId,
-                name: "run_genie_turn",
-                is_error: true,
-                result: { spoken_reply: msg },
-              });
-            } finally {
-              if (!closed && !pttActive) {
-                callbacks.onStatus("ready");
-              }
-            }
+            await dispatchToolCall(callId, utterance);
           }
         }
         if (!reconnecting) {
