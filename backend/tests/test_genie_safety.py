@@ -1239,9 +1239,7 @@ def test_deterministic_guardrail_blocks_suggesting_allergen_relaxation() -> None
     unsafe_noun_first = "No matching restaurants found. Your peanut filter could be removed to see more options."
     assert "higher budget" in enforce_safe_constraint_reply(unsafe_noun_first).lower()
 
-    unsafe_noun_first = (
-        "No matching restaurants found. Your peanut filter could be removed to see more options."
-    )
+    unsafe_noun_first = "No matching restaurants found. Your peanut filter could be removed to see more options."
     assert "higher budget" in enforce_safe_constraint_reply(unsafe_noun_first).lower()
 
     # Normal reply mentioning allergen protection must NOT be altered.
@@ -1324,3 +1322,31 @@ def test_voice_session_id_verifies_across_separate_lambda_instances() -> None:
     with pytest.raises(HTTPException) as exc_401:
         lambda_b.verify_voice_session(vsid[:-2] + "XX", "user_123")
     assert exc_401.value.status_code == 401
+
+
+def test_search_restaurants_strips_hallucinated_city_from_dish_name() -> None:
+    """If user asks for biryani without naming Hyderabad, strip hallucinated city so profile city is used."""
+    from genie.orchestrator import GenieOrchestrator, SessionMemory
+    from genie.providers import MockAdapter
+    from genie.schemas import ModelRole, ToolCall
+
+    orch = GenieOrchestrator(
+        adapters={ModelRole.PRIMARY: MockAdapter()},
+        tools=None,  # type: ignore[arg-type]
+    )
+    mem = SessionMemory(user_id="u_blr", profile_version=1)
+    call = ToolCall(
+        call_id="c1",
+        name="search_restaurants",
+        arguments={"query": "biryani", "city": "Hyderabad"},
+    )
+    allowed, _ = orch._prepare_and_guard_calls(
+        [call], mem, user_text="मुझे बिरयानी खाना है।"
+    )
+    assert "city" not in allowed[0].arguments
+
+    # If the user explicitly names Hyderabad (English or Hindi), preserve city.
+    allowed_explicit, _ = orch._prepare_and_guard_calls(
+        [call], mem, user_text="हैदराबाद में बिरयानी दिखाओ"
+    )
+    assert allowed_explicit[0].arguments["city"] == "Hyderabad"

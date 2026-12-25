@@ -45,6 +45,7 @@ SYSTEM_PROMPT = (
     "Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, and Pune. "
     "NEVER invent unsupported cities (such as Kolkata or Ahmedabad) and NEVER claim that any of these 6 supported cities is unserved. "
     "If search_restaurants returns an empty list for one of these 6 cities, explain clearly that no matching restaurants are currently open at this IST hour or within the requested dish/budget filter — never say delivery is unavailable in that city. "
+    "ALWAYS omit city on search_restaurants (so the server uses the user's authenticated profile city) unless the user explicitly names a different city — NEVER guess a city from a dish name (e.g., never pass city='Hyderabad' just because the user asked for biryani). "
     "Understand English, Hindi, and Hinglish naturally, and reply in the user's preferred language. "
     "Use ONLY the provided 8 MCP tools for all discovery, menu, cart, preview, checkout, tracking, and cancellation actions. "
     "When the user states dietary (veg, jain, eggetarian, nonveg), allergen, budget, spice, or ETA "
@@ -368,6 +369,29 @@ def _build_system_prompt(memory: SessionMemory, extra_context: str = "") -> str:
     return "\n\n".join(parts)
 
 
+_CITY_ALIASES: dict[str, tuple[str, ...]] = {
+    "bengaluru": ("bengaluru", "bangalore", "बेंगलुरु", "बंगलोर", "बेंगलोर"),
+    "mumbai": ("mumbai", "bombay", "मुंबई", "बंबई"),
+    "delhi": ("delhi", "new delhi", "दिल्ली", "नई दिल्ली"),
+    "hyderabad": ("hyderabad", "हैदराबाद"),
+    "chennai": ("chennai", "madras", "चेन्नई"),
+    "pune": ("pune", "पुणे", "पूना"),
+}
+
+
+def _user_explicitly_named_city(user_text: str, city: str) -> bool:
+    low_text = user_text.lower()
+    low_city = city.strip().lower()
+    if not low_city:
+        return False
+    if low_city in low_text:
+        return True
+    for alias in _CITY_ALIASES.get(low_city, ()):
+        if alias in low_text:
+            return True
+    return False
+
+
 class GenieOrchestrator:
     """Bounded orchestrator enforcing MCP-only commerce and deterministic two-stage HITL checkout."""
 
@@ -391,13 +415,21 @@ class GenieOrchestrator:
         self.turn_deadline_seconds = cfg.turn_deadline_seconds
 
     def _prepare_and_guard_calls(
-        self, calls: list[ToolCall], memory: SessionMemory
+        self, calls: list[ToolCall], memory: SessionMemory, *, user_text: str = ""
     ) -> tuple[list[ToolCall], list[ToolResult]]:
         """Merge persisted conversational constraints into mutations and enforce HITL checkout."""
         allowed: list[ToolCall] = []
         blocked: list[ToolResult] = []
         for call in calls:
             args = dict(call.arguments)
+
+            if call.name == "search_restaurants" and args.get("city"):
+                # Never let a model hallucinate a city from a dish name (e.g., biryani -> Hyderabad).
+                # Drop unrequested city overrides so the backend uses the user's profile city.
+                if user_text and not _user_explicitly_named_city(
+                    user_text, str(args["city"])
+                ):
+                    args.pop("city", None)
 
             if call.name in {"search_restaurants", "get_menu"}:
                 memory.update_constraints_from_tool_args(call.name, args)
@@ -738,7 +770,7 @@ class GenieOrchestrator:
                 break
 
             allowed_calls, blocked_results = self._prepare_and_guard_calls(
-                resp.tool_calls, memory
+                resp.tool_calls, memory, user_text=clean_user
             )
             for blk in blocked_results:
                 err_code = (blk.payload.get("error") or {}).get("code")
