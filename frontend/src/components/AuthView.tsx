@@ -75,7 +75,9 @@ export function AuthView() {
     }
   }
 
-  async function copyVisitorMcp(kind: "url" | "cursor" | "claude" | "token") {
+  async function copyVisitorMcp(
+    kind: "url" | "claude" | "chatgpt" | "gemini" | "token"
+  ) {
     setMcpError(null);
     const mcpUrl = `${COMMERCE_API_URL}/mcp`;
     let payload = mcpUrl;
@@ -86,21 +88,6 @@ export function AuthView() {
       }
       if (kind === "token") {
         payload = mcpToken;
-      } else if (kind === "cursor") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                url: mcpUrl,
-                headers: {
-                  Authorization: `Bearer ${mcpToken}`,
-                },
-              },
-            },
-          },
-          null,
-          2
-        );
       } else if (kind === "claude") {
         payload = JSON.stringify(
           {
@@ -115,6 +102,34 @@ export function AuthView() {
                   `Authorization: Bearer ${mcpToken}`,
                 ],
               },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "gemini") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                httpUrl: mcpUrl,
+                headers: {
+                  Authorization: `Bearer ${mcpToken}`,
+                },
+              },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "chatgpt") {
+        payload = JSON.stringify(
+          {
+            name: "Twiggy Genie",
+            url: mcpUrl,
+            transport: "streamable-http",
+            headers: {
+              Authorization: `Bearer ${mcpToken}`,
             },
           },
           null,
@@ -303,7 +318,7 @@ export function AuthView() {
               </span>
             </div>
             <p className="mt-1.5 text-xs leading-relaxed text-[#58423B]">
-              Connect Claude Desktop, Cursor, or MCP Inspector directly to the
+              Connect Claude, ChatGPT, Gemini, or MCP Inspector directly to the
               same 8 authenticated commerce tools used by Genie.
             </p>
             {showMcpInfo && (
@@ -390,20 +405,6 @@ export function AuthView() {
                       <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => void copyVisitorMcp("cursor")}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
-                        >
-                          {mcpCopied === "cursor" ? (
-                            <Check className="h-3 w-3 text-[#3A684C]" />
-                          ) : (
-                            <Copy className="h-3 w-3 text-[#58423B]" />
-                          )}
-                          {mcpCopied === "cursor"
-                            ? "Copied Cursor JSON"
-                            : "Copy Cursor JSON"}
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => void copyVisitorMcp("claude")}
                           className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
                         >
@@ -415,6 +416,34 @@ export function AuthView() {
                           {mcpCopied === "claude"
                             ? "Copied Claude JSON"
                             : "Copy Claude JSON"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("chatgpt")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                        >
+                          {mcpCopied === "chatgpt" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-[#58423B]" />
+                          )}
+                          {mcpCopied === "chatgpt"
+                            ? "Copied ChatGPT Config"
+                            : "Copy ChatGPT Config"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("gemini")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                        >
+                          {mcpCopied === "gemini" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-[#58423B]" />
+                          )}
+                          {mcpCopied === "gemini"
+                            ? "Copied Gemini JSON"
+                            : "Copy Gemini JSON"}
                         </button>
                         <button
                           type="button"

@@ -96,7 +96,9 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
     }
   }
 
-  async function copyMcpPayload(kind: "cursor" | "claude" | "token") {
+  async function copyMcpPayload(
+    kind: "claude" | "chatgpt" | "gemini" | "token"
+  ) {
     setMcpCopyError(null);
     setMcpCopying(kind);
     try {
@@ -108,22 +110,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
       }
       const mcpUrl = `${COMMERCE_API_URL}/mcp`;
       let payload = token;
-      if (kind === "cursor") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                url: mcpUrl,
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                },
-              },
-            },
-          },
-          null,
-          2
-        );
-      } else if (kind === "claude") {
+      if (kind === "claude") {
         payload = JSON.stringify(
           {
             mcpServers: {
@@ -137,6 +124,34 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                   `Authorization: Bearer ${token}`,
                 ],
               },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "gemini") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                httpUrl: mcpUrl,
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+              },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "chatgpt") {
+        payload = JSON.stringify(
+          {
+            name: "Twiggy Genie",
+            url: mcpUrl,
+            transport: "streamable-http",
+            headers: {
+              Authorization: `Bearer ${token}`,
             },
           },
           null,
@@ -331,7 +346,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
             </div>
 
             <p className="text-[11px] leading-relaxed text-[#58423B]">
-              Copy a ready-to-paste config for Cursor, Claude Desktop, or MCP
+              Copy a ready-to-paste config for Claude, ChatGPT, Gemini, or MCP
               Inspector to order from your synced account.
             </p>
 
@@ -343,21 +358,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
               <p className="text-[11px] text-[#93000A]">{mcpCopyError}</p>
             )}
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                disabled={mcpCopying !== null}
-                onClick={() => void copyMcpPayload("cursor")}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
-              >
-                {mcpCopied === "cursor" ? (
-                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
-                )}
-                {mcpCopied === "cursor" ? "Copied Cursor JSON" : "Copy Cursor JSON"}
-              </button>
-
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 type="button"
                 disabled={mcpCopying !== null}
@@ -369,7 +370,35 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                 ) : (
                   <Copy className="h-3.5 w-3.5 text-[#58423B]" />
                 )}
-                {mcpCopied === "claude" ? "Copied Claude JSON" : "Copy Claude JSON"}
+                {mcpCopied === "claude" ? "Copied" : "Claude"}
+              </button>
+
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("chatgpt")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "chatgpt" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "chatgpt" ? "Copied" : "ChatGPT"}
+              </button>
+
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("gemini")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "gemini" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "gemini" ? "Copied" : "Gemini"}
               </button>
             </div>
 
