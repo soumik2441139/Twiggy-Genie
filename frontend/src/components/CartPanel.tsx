@@ -30,7 +30,7 @@ export function CartPanel() {
   const activeOrders = orders.filter(
     (o) => !TERMINAL_ORDER_STATES.has(o.status)
   );
-  const hasItems = Boolean(cart && cart.items.length > 0);
+  const hasItems = Boolean(cart && Array.isArray(cart.items) && cart.items.length > 0);
 
   return (
     <aside

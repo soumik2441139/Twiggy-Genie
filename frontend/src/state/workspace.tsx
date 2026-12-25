@@ -205,7 +205,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setPendingConfirmation(null);
   }, []);
 
-  const syncCart = useCallback((nextCart: CartView | null) => {
+  const syncCart = useCallback((rawCart: CartView | null) => {
+    const unwrapped =
+      rawCart &&
+      typeof rawCart === "object" &&
+      !Array.isArray(rawCart.items) &&
+      "cart" in (rawCart as unknown as Record<string, unknown>)
+        ? ((rawCart as unknown as { cart?: CartView | null }).cart ?? null)
+        : rawCart;
+    const nextCart =
+      unwrapped && Array.isArray(unwrapped.items) ? unwrapped : null;
     setCart(nextCart);
     const nextVersion = nextCart?.version ?? null;
     if (
@@ -706,7 +715,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             }
 
             if (frame.event === "cart_updated") {
-              syncCart(payload as unknown as CartView);
+              const maybeCart =
+                "cart" in payload ? payload.cart : payload;
+              syncCart((maybeCart ?? null) as CartView | null);
               return;
             }
 

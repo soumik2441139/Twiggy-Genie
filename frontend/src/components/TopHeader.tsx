@@ -39,7 +39,7 @@ export function TopHeader({
     (o) => !TERMINAL_ORDER_STATES.has(o.status)
   ).length;
   const cartItemCount =
-    cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+    (cart?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <header className="sticky top-0 z-20 border-b border-[#DFC0B7]/75 bg-[#FDF9F3]/95 backdrop-blur-xs">
