@@ -129,7 +129,17 @@ function readStoredThreads(userId: string): SavedChatThread[] {
     const raw = window.localStorage.getItem(threadsStorageKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as SavedChatThread[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Collapse any legacy duplicate snapshots created across reloads.
+    const seen = new Set<string>();
+    const deduped: SavedChatThread[] = [];
+    for (const item of parsed as SavedChatThread[]) {
+      const sig = `${item.title}::${item.messages?.length ?? 0}::${item.messages?.[0]?.text ?? ""}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      deduped.push(item);
+    }
+    return deduped;
   } catch {
     return [];
   }
@@ -222,17 +232,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setSessionDurable(Boolean(ctxResult.value.session_durable));
         const restored = ctxResult.value.messages ?? [];
         if (restored.length > 0) {
-          setMessages((prev) =>
-            prev.length > 0
-              ? prev
-              : restored.map((m, idx) => ({
-                  id: `restored_${idx}`,
-                  role: m.role,
-                  text: m.text,
-                  timestamp: "",
-                  tools: [],
-                }))
-          );
+          const restoredMsgs: ChatMessage[] = restored.map((m, idx) => ({
+            id: `restored_${idx}`,
+            role: m.role,
+            text: m.text,
+            timestamp: "",
+            tools: [],
+          }));
+          // Reuse matching existing thread ID so reloads never create duplicate threads.
+          const firstText = restoredMsgs[0]?.text ?? "";
+          setThreads((prev) => {
+            const match = prev.find(
+              (t) =>
+                !t.archived &&
+                t.messages.length > 0 &&
+                t.messages[0]?.text === firstText
+            );
+            if (match) {
+              setActiveThreadId(match.id);
+            }
+            return prev;
+          });
+          setMessages((prev) => (prev.length > 0 ? prev : restoredMsgs));
         }
         setConnectionBanner(null);
       } else {
@@ -373,7 +394,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (threadId: string) => {
       if (!profile?.id) return;
       const uid = profile.id;
-      let shouldClearActive = threadId === activeThreadId;
+      const target = threads.find((t) => t.id === threadId);
+      const matchesCurrent =
+        threadId === activeThreadId ||
+        Boolean(
+          target &&
+            messages.length > 0 &&
+            target.messages[0]?.text === messages[0]?.text
+        );
+      let shouldClearActive = matchesCurrent;
       setThreads((prev) => {
         const next = prev.filter((t) => t.id !== threadId);
         if (next.length === 0) {
@@ -399,7 +428,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         })();
       }
     },
-    [profile?.id, activeThreadId, getAccessToken, refreshSession]
+    [profile?.id, threads, messages, activeThreadId, getAccessToken, refreshSession]
   );
 
   // Invalidate pending confirmation whenever profile version changes
