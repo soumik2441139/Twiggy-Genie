@@ -442,6 +442,14 @@ def _is_devanagari(text: str) -> bool:
     return any("\u0900" <= ch <= "\u097f" for ch in text)
 
 
+_HINGLISH_MARKERS = re.compile(
+    r"\b(?:kya|hai|hain|mujhe|mujhko|chahiye|khana|khane|bhai|yaar|karo|batao|bata|"
+    r"kab|khulega|khulenge|khula|abhi|mangwa|manga|nahi|nhi|kuch|thoda|teekha|"
+    r"masaledar|mera|meri|aaj|subah|raat|jaldi|bina|wala|wali|dena|dijiye|chahie)\b",
+    re.IGNORECASE,
+)
+
+
 def build_closed_hours_reply(user_text: str, *, ist_now_str: str) -> str:
     """Deterministic zero-LLM reply when all Twiggy kitchens are closed (2 AM–10 AM IST)."""
     if _is_devanagari(user_text):
@@ -450,6 +458,12 @@ def build_closed_hours_reply(user_text: str, *, ist_now_str: str) -> str:
             "दिन के रेस्टोरेंट **सुबह 10:00 बजे से रात 11:00 बजे (IST)** तक और "
             "लेट-नाइट रेस्टोरेंट **शाम 6:00 बजे से रात 2:00 बजे (IST)** तक खुले रहते हैं। "
             "कृपया सुबह 10:00 बजे के बाद फिर प्रयास करें — आपकी डाइट और एलर्जी सेटिंग्स सुरक्षित हैं।"
+        )
+    if _HINGLISH_MARKERS.search(user_text):
+        return (
+            f"Abhi ({ist_now_str}) Twiggy par koi bhi restaurant open nahi hai. "
+            "Daytime kitchens **10:00 AM–11:00 PM IST** aur late-night kitchens **6:00 PM–2:00 AM IST** tak open rehte hain. "
+            "Please **10:00 AM IST** ke baad try karein — aapki diet aur allergy settings strictly protected hain."
         )
     return (
         f"No Twiggy restaurants are open right now ({ist_now_str}). "

@@ -92,7 +92,7 @@ export function VoiceDock() {
           <span className="inline-flex items-center gap-1.5">
             <MicOff className="h-3.5 w-3.5" aria-hidden="true" />
             {!kitchensOpen
-              ? "Kitchens are closed (2:00 AM–10:00 AM IST) — voice ordering opens at 10:00 AM IST."
+              ? "Voice ordering resumes at 10:00 AM IST (kitchens are closed 2:00 AM–10:00 AM IST)."
               : "Push-to-talk voice is currently disabled."}
           </span>
           <span className="hidden text-[10px] sm:inline">
