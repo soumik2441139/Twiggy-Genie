@@ -569,8 +569,18 @@ class GenieOrchestrator:
             trace.route_role = role
             trace.route_reason = reason
             sys_prompt = _build_system_prompt(memory, extra_context=extra_context)
+            if channel == "voice":
+                sys_prompt += (
+                    "\nVoice channel style: reply in 1-2 short, natural spoken sentences "
+                    "(no markdown bullets or numbered lists) so audio playback starts fast."
+                )
+            step_max_tokens = (
+                min(self.max_output_tokens, 220)
+                if channel == "voice"
+                else self.max_output_tokens
+            )
             cfg = GenerationConfig(
-                max_output_tokens=self.max_output_tokens,
+                max_output_tokens=step_max_tokens,
                 timeout_seconds=max(0.6, min(20.0, remaining)),
             )
 

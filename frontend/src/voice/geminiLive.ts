@@ -18,10 +18,16 @@ export type VoiceClientStatus =
   | "speaking"
   | "error";
 
+export interface LiveTranscriptUpdate {
+  transcriptId: string;
+  role: "user" | "assistant";
+  text: string;
+  isDelta: boolean;
+}
+
 export interface VoiceClientCallbacks {
   onStatus: (status: VoiceClientStatus) => void;
-  onTranscript: (text: string) => void;
-  onAgentTranscript: (text: string) => void;
+  onLiveTranscript: (update: LiveTranscriptUpdate) => void;
   onError: (message: string) => void;
   onDelegateUtterance: (
     utterance: string,
@@ -141,106 +147,140 @@ export async function connectGeminiLivePtt(
 
   callbacks.onStatus("ready");
 
-  // Background event loop consuming verified Live Interactions DataChannel events.
+  // Outer loop ensures interaction.requires_reconnection cleanly switches
+  // to the newly reconnected session.receive() iterator instead of stalling.
   void (async () => {
     try {
-      for await (const raw of session.receive()) {
-        if (closed) break;
-        const event = raw as Record<string, unknown>;
-        const eventType = String(event.event_type ?? "");
+      while (!closed) {
+        let reconnecting = false;
+        for await (const raw of session.receive()) {
+          if (closed) break;
+          const event = raw as Record<string, unknown>;
+          const eventType = String(event.event_type ?? "");
 
-        if (eventType === "interaction.requires_reconnection") {
-          session.detach?.();
-          session = await (clientAi.interactions as unknown as {
-            connect: (
-              id: string,
-              opts: unknown,
-              cfg: unknown
-            ) => Promise<unknown>;
-          }).connect(
-            creds.interaction_id,
-            { transport, api_version: "v1beta" },
-            { timeout_ms: 30_000 }
-          );
-          continue;
-        }
-
-        if (eventType === "output.interrupted") {
-          interruptPlayback();
-          continue;
-        }
-
-        if (
-          eventType === "output.transcript.stop" &&
-          typeof event.text === "string" &&
-          event.text.trim()
-        ) {
-          if (event.source === "user") {
-            callbacks.onTranscript(event.text);
-          } else {
-            callbacks.onAgentTranscript(event.text);
+          if (eventType === "interaction.requires_reconnection") {
+            session.detach?.();
+            session = await (clientAi.interactions as unknown as {
+              connect: (
+                id: string,
+                opts: unknown,
+                cfg: unknown
+              ) => Promise<unknown>;
+            }).connect(
+              creds.interaction_id,
+              { transport, api_version: "v1beta" },
+              { timeout_ms: 30_000 }
+            );
+            reconnecting = true;
+            break;
           }
-          continue;
-        }
 
-        if (
-          eventType === "function_call" &&
-          event.name === "run_genie_turn"
-        ) {
-          const callId = String(event.call_id ?? `fc_${Date.now()}`);
-          if (handledCalls.has(callId)) continue;
-          handledCalls.add(callId);
-
-          const args = (event.arguments ?? {}) as Record<string, unknown>;
-          const utterance = String(args.utterance ?? "").trim();
-          if (!utterance) {
-            await session.send({
-              event_type: "function_result",
-              call_id: callId,
-              name: "run_genie_turn",
-              is_error: false,
-              result: { spoken_reply: "I didn't catch that. Please hold to speak again." },
-            });
+          if (eventType === "output.interrupted") {
+            interruptPlayback();
             continue;
           }
 
-          callbacks.onTranscript(utterance);
-          callbacks.onError("");
-          callbacks.onStatus("processing");
-          const safeCallSuffix = callId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-40);
-          const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
-          try {
-            const spokenReply = await callbacks.onDelegateUtterance(
-              utterance,
-              utteranceId
-            );
-            callbacks.onAgentTranscript(spokenReply);
-            callbacks.onStatus("speaking");
-            await session.send({
-              event_type: "function_result",
-              call_id: callId,
-              name: "run_genie_turn",
-              is_error: false,
-              result: { spoken_reply: spokenReply },
-            });
-          } catch (err) {
-            const msg =
-              err instanceof Error
-                ? err.message
-                : "Genie could not complete that voice request.";
-            callbacks.onError(msg);
-            await session.send({
-              event_type: "function_result",
-              call_id: callId,
-              name: "run_genie_turn",
-              is_error: true,
-              result: { spoken_reply: msg },
-            });
-          } finally {
-            if (!closed && !pttActive) {
-              callbacks.onStatus("ready");
+          if (
+            eventType === "output.transcript.delta" ||
+            eventType === "output.transcript.stop"
+          ) {
+            const rawText =
+              typeof event.delta === "string"
+                ? event.delta
+                : typeof event.text === "string"
+                  ? event.text
+                  : "";
+            if (rawText) {
+              const transcriptId = String(
+                event.transcript_id ??
+                  `${event.source === "user" ? "u" : "m"}_${Date.now()}`
+              );
+              const role: "user" | "assistant" =
+                event.source === "user" ? "user" : "assistant";
+              if (role === "assistant" && eventType === "output.transcript.delta") {
+                callbacks.onStatus("speaking");
+              }
+              callbacks.onLiveTranscript({
+                transcriptId,
+                role,
+                text: rawText,
+                isDelta: eventType === "output.transcript.delta",
+              });
+              if (
+                role === "assistant" &&
+                eventType === "output.transcript.stop" &&
+                !pttActive
+              ) {
+                callbacks.onStatus("ready");
+              }
+            }
+            continue;
+          }
+
+          if (
+            eventType === "function_call" &&
+            event.name === "run_genie_turn"
+          ) {
+            const callId = String(event.call_id ?? `fc_${Date.now()}`);
+            if (handledCalls.has(callId)) continue;
+            handledCalls.add(callId);
+
+            const args = (event.arguments ?? {}) as Record<string, unknown>;
+            const utterance = String(args.utterance ?? "").trim();
+            if (!utterance) {
+              await session.send({
+                event_type: "function_result",
+                call_id: callId,
+                name: "run_genie_turn",
+                is_error: false,
+                result: {
+                  spoken_reply: "I didn't catch that. Please hold to speak again.",
+                },
+              });
+              continue;
+            }
+
+            callbacks.onError("");
+            callbacks.onStatus("processing");
+            const safeCallSuffix = callId
+              .replace(/[^a-zA-Z0-9_-]/g, "")
+              .slice(-40);
+            const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
+            try {
+              const spokenReply = await callbacks.onDelegateUtterance(
+                utterance,
+                utteranceId
+              );
+              callbacks.onStatus("speaking");
+              await session.send({
+                event_type: "function_result",
+                call_id: callId,
+                name: "run_genie_turn",
+                is_error: false,
+                result: { spoken_reply: spokenReply },
+              });
+            } catch (err) {
+              const msg =
+                err instanceof Error
+                  ? err.message
+                  : "Genie could not complete that voice request.";
+              callbacks.onError(msg);
+              await session.send({
+                event_type: "function_result",
+                call_id: callId,
+                name: "run_genie_turn",
+                is_error: true,
+                result: { spoken_reply: msg },
+              });
+            } finally {
+              if (!closed && !pttActive) {
+                callbacks.onStatus("ready");
+              }
             }
           }
+        }
+        if (!reconnecting) {
+          break;
         }
       }
     } catch (err) {

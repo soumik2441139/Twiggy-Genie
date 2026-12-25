@@ -129,6 +129,39 @@ class GenieRuntime:
         self._sessions: dict[str, _SessionEntry] = {}
         self._voice_bindings: dict[str, _VoiceSessionBinding] = {}
         self._voice_hmac_key = self._derive_voice_signing_key()
+        self._profile_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._prefs_cache: dict[str, tuple[float, dict[str, Any] | None]] = {}
+
+    async def get_profile(
+        self, token: str, *, force_refresh: bool = False
+    ) -> dict[str, Any]:
+        key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = monotonic()
+        if not force_refresh:
+            cached = self._profile_cache.get(key)
+            if cached is not None and (now - cached[0]) < 20.0:
+                return cached[1]
+        prof = await _fetch_authenticated_profile(
+            self.settings.commerce_base_url, token, self.transport
+        )
+        if len(self._profile_cache) >= 128:
+            self._profile_cache.clear()
+        self._profile_cache[key] = (now, prof)
+        return prof
+
+    async def get_preferences(self, token: str) -> dict[str, Any] | None:
+        key = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = monotonic()
+        cached = self._prefs_cache.get(key)
+        if cached is not None and (now - cached[0]) < 60.0:
+            return cached[1]
+        prefs = await _fetch_preferences(
+            self.settings.commerce_base_url, token, self.transport
+        )
+        if len(self._prefs_cache) >= 128:
+            self._prefs_cache.clear()
+        self._prefs_cache[key] = (now, prefs)
+        return prefs
 
     def _derive_voice_signing_key(self) -> bytes:
         parts: list[str] = []
@@ -308,6 +341,28 @@ async def _fetch_preferences(
     return None
 
 
+def _build_user_context(
+    profile: dict[str, Any], prefs: dict[str, Any] | None = None
+) -> str:
+    """Build grounded per-user identity, delivery location, dietary, and preference context."""
+    parts = [
+        (
+            f"Authenticated user profile: city={profile.get('city')}, "
+            f"address={profile.get('address') or 'not specified'}, "
+            f"diet={profile.get('diet')}, "
+            f"allergens={profile.get('allergens')}, "
+            f"default_budget_inr={profile.get('budget')}."
+        )
+    ]
+    if prefs and int(prefs.get("sample_orders") or 0) > 0:
+        parts.append(
+            f"Past delivered-order preference summary (soft preference only): "
+            f"frequent_dishes={prefs.get('frequent_dishes')}, "
+            f"frequent_restaurants={prefs.get('frequent_restaurants')}."
+        )
+    return " ".join(parts)
+
+
 async def _reconcile_lease_with_cart(lease: SessionLease, mcp: GenieMCPClient) -> None:
     """Reconcile pending confirmation against authoritative MCP cart after lease load."""
     needs_check = (
@@ -445,9 +500,7 @@ def create_genie_app(
         token: str = Depends(require_bearer),
     ) -> StreamingResponse:
         """Stream genuine Bedrock ConverseStream deltas protected by cross-instance DB leases."""
-        profile = await _fetch_authenticated_profile(
-            runtime.settings.commerce_base_url, token, runtime.transport
-        )
+        profile = await runtime.get_profile(token)
         user_id = str(profile["id"])
         profile_version = int(profile.get("version") or 1)
 
@@ -459,9 +512,7 @@ def create_genie_app(
                     lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
                     retention_seconds=runtime.settings.session_retention_seconds,
                 ),
-                _fetch_preferences(
-                    runtime.settings.commerce_base_url, token, runtime.transport
-                ),
+                runtime.get_preferences(token),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -476,22 +527,11 @@ def create_genie_app(
             breakers=runtime.breakers,
         )
 
-        extra_parts: list[str] = [
-            (
-                f"Authenticated profile: city={profile.get('city')}, diet={profile.get('diet')}, "
-                f"allergens={profile.get('allergens')}, budget={profile.get('budget')}."
-            )
-        ]
+        extra_parts: list[str] = [_build_user_context(profile, prefs)]
         if lease.recovered_from_interruption:
             extra_parts.append(
                 "Previous turn was interrupted; authoritative cart has been refreshed. "
                 "Do not blindly replay earlier mutations."
-            )
-        if prefs and int(prefs.get("sample_orders") or 0) > 0:
-            extra_parts.append(
-                f"Past delivered-order preference summary (G2, soft preference only): "
-                f"frequent_dishes={prefs.get('frequent_dishes')}, "
-                f"frequent_restaurants={prefs.get('frequent_restaurants')}."
             )
         if body.group_id:
             try:
@@ -627,8 +667,9 @@ def create_genie_app(
         token: str = Depends(require_bearer),
     ) -> LiveInteractionCredentials:
         """Mint a Gemini Live v1beta interaction-scoped ephemeral token bound to the user."""
-        profile = await _fetch_authenticated_profile(
-            runtime.settings.commerce_base_url, token, runtime.transport
+        profile, prefs = await asyncio.gather(
+            runtime.get_profile(token),
+            runtime.get_preferences(token),
         )
         user_id = str(profile["id"])
         if not runtime.settings.is_voice_configured:
@@ -641,7 +682,10 @@ def create_genie_app(
         try:
             cfg = VoiceSessionConfig(model_id=runtime.settings.gemini_live_model)
             creds = await create_live_interaction_token(
-                runtime.settings, cfg, voice_session_id=vsid
+                runtime.settings,
+                cfg,
+                voice_session_id=vsid,
+                user_context=_build_user_context(profile, prefs),
             )
         except VoiceConfigurationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
@@ -656,9 +700,7 @@ def create_genie_app(
 
         Voice turns can NEVER authorize order placement; checkout requires explicit UI confirmation.
         """
-        profile = await _fetch_authenticated_profile(
-            runtime.settings.commerce_base_url, token, runtime.transport
-        )
+        profile = await runtime.get_profile(token)
         user_id = str(profile["id"])
         profile_version = int(profile.get("version") or 1)
         runtime.verify_voice_session(body.voice_session_id, user_id)
@@ -671,9 +713,7 @@ def create_genie_app(
                     lease_ttl_seconds=runtime.settings.session_lease_ttl_seconds,
                     retention_seconds=runtime.settings.session_retention_seconds,
                 ),
-                _fetch_preferences(
-                    runtime.settings.commerce_base_url, token, runtime.transport
-                ),
+                runtime.get_preferences(token),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -719,6 +759,7 @@ def create_genie_app(
                 body.utterance,
                 is_background_speech=body.is_background_speech,
                 is_final=body.is_final,
+                extra_context=_build_user_context(profile, prefs),
             )
             if not reply.ignored:
                 lease.recent_utterance_ids.append(body.utterance_id)

@@ -14,11 +14,14 @@ import type { ActiveVoiceClient, VoiceClientStatus } from "../voice/geminiLive";
 
 export function VoiceDock() {
   const { getAccessToken, refreshSession } = useAuth();
-  const { voiceAvailable, submitVoiceUtterance, isStreaming } = useWorkspace();
+  const {
+    voiceAvailable,
+    submitVoiceUtterance,
+    upsertVoiceTranscript,
+    isStreaming,
+  } = useWorkspace();
 
   const [status, setStatus] = useState<VoiceClientStatus>("idle");
-  const [transcript, setTranscript] = useState<string>("");
-  const [agentTranscript, setAgentTranscript] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   const clientRef = useRef<ActiveVoiceClient | null>(null);
@@ -65,8 +68,6 @@ export function VoiceDock() {
 
   async function startSession() {
     setError(null);
-    setTranscript("");
-    setAgentTranscript("");
     setStatus("connecting");
     try {
       const token = getAccessToken() ?? (await refreshSession());
@@ -83,8 +84,9 @@ export function VoiceDock() {
         audioRef.current,
         {
           onStatus: setStatus,
-          onTranscript: setTranscript,
-          onAgentTranscript: setAgentTranscript,
+          onLiveTranscript: ({ transcriptId, role, text, isDelta }) => {
+            upsertVoiceTranscript(transcriptId, role, text, isDelta);
+          },
           onError: (msg) => setError(msg || null),
           onDelegateUtterance: async (utterance, utteranceId) => {
             const creds = await credsPromise;
@@ -114,8 +116,6 @@ export function VoiceDock() {
   async function endSession() {
     await clientRef.current?.close();
     clientRef.current = null;
-    setTranscript("");
-    setAgentTranscript("");
     setError(null);
     setStatus("idle");
   }
@@ -208,19 +208,6 @@ export function VoiceDock() {
           Checkout always requires clicking Confirm on screen
         </span>
       </div>
-
-      {transcript && (
-        <p className="mx-auto mt-1.5 max-w-3xl text-[11px] text-[#58423B]">
-          Heard: <span className="font-medium text-[#1C1C18]">{transcript}</span>
-        </p>
-      )}
-
-      {agentTranscript && (
-        <p className="mx-auto mt-1 max-w-3xl text-[11px] text-[#58423B]">
-          Genie:{" "}
-          <span className="font-medium text-[#1C1C18]">{agentTranscript}</span>
-        </p>
-      )}
 
       {error && (
         <div

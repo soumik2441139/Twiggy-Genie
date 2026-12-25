@@ -88,6 +88,12 @@ interface WorkspaceContextValue {
     utterance: string,
     utteranceId: string
   ) => Promise<AgentReply>;
+  upsertVoiceTranscript: (
+    transcriptId: string,
+    role: "user" | "assistant",
+    text: string,
+    isDelta: boolean
+  ) => void;
   stopStreaming: () => void;
   cancelOrder: (orderId: string) => Promise<void>;
   refreshAuthoritativeState: () => Promise<void>;
@@ -668,6 +674,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const upsertVoiceTranscript = useCallback(
+    (
+      transcriptId: string,
+      role: "user" | "assistant",
+      text: string,
+      isDelta: boolean
+    ) => {
+      const msgId = `vtr_${transcriptId}`;
+      const nowIso = new Date().toISOString();
+      setMessages((prev) => {
+        const idx = prev.findIndex((m) => m.id === msgId);
+        if (idx >= 0) {
+          const existing = prev[idx];
+          const nextText = isDelta ? existing.text + text : text;
+          const copy = [...prev];
+          copy[idx] = { ...existing, text: nextText };
+          return copy;
+        }
+        return [
+          ...prev,
+          { id: msgId, role, text, timestamp: nowIso },
+        ];
+      });
+    },
+    []
+  );
+
   const submitVoiceUtterance = useCallback(
     async (
       voiceSessionId: string,
@@ -705,18 +738,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           }
         : null;
       setPendingConfirmation(conf);
-      setMessages((prev) => [
-        ...prev,
-        { id: nextId("vusr"), role: "user", text: utterance, timestamp: nowIso },
-        {
-          id: nextId("vasst"),
-          role: "assistant",
-          text: reply.text,
-          timestamp: nowIso,
-          state: reply.state,
-          confirmation: conf,
-        },
-      ]);
+      // Only attach confirmation/order card to main chat when a checkout action is pending;
+      // live spoken user & assistant text streams directly via upsertVoiceTranscript.
+      if (conf) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextId("vconf"),
+            role: "assistant",
+            text: reply.text,
+            timestamp: nowIso,
+            state: reply.state,
+            confirmation: conf,
+          },
+        ]);
+      }
       return reply;
     },
     [getAccessToken, refreshSession, syncCart]
@@ -757,6 +793,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       cancellingOrderId,
       sendMessage,
       submitVoiceUtterance,
+      upsertVoiceTranscript,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,
@@ -777,6 +814,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       cancellingOrderId,
       sendMessage,
       submitVoiceUtterance,
+      upsertVoiceTranscript,
       stopStreaming,
       cancelOrder,
       refreshAuthoritativeState,

@@ -169,6 +169,7 @@ async def create_live_interaction_token(
     config: VoiceSessionConfig | None = None,
     *,
     voice_session_id: str | None = None,
+    user_context: str = "",
 ) -> LiveInteractionCredentials:
     """Mint a real Gemini Live Interactions v1beta ephemeral auth_token server-side.
 
@@ -183,12 +184,17 @@ async def create_live_interaction_token(
     cfg.validate_model()
     client = _create_genai_client(settings)
     vsid = voice_session_id or f"vs_{token_urlsafe(12)}"
+    sys_inst = (
+        f"{VOICE_SYSTEM_INSTRUCTION}\n\n{user_context}".strip()
+        if user_context
+        else VOICE_SYSTEM_INSTRUCTION
+    )
 
     def _mint() -> LiveInteractionCredentials:
         interaction = client.interactions.create(
             model=cfg.model_id,
             store=False,
-            system_instruction=VOICE_SYSTEM_INSTRUCTION,
+            system_instruction=sys_inst,
             tools=VOICE_DELEGATION_TOOLS,
             generation_config={
                 "thinking_level": "minimal",
@@ -222,6 +228,7 @@ class VoiceGateway:
         *,
         is_background_speech: bool = False,
         is_final: bool = True,
+        extra_context: str = "",
     ) -> AgentReply:
         """Process a finalized user speech turn; drop background or incomplete speech immediately."""
         session.last_activity_at = datetime.now(UTC)
@@ -267,6 +274,11 @@ class VoiceGateway:
             "but NEVER place an order from speech alone. If a preview is ready, instruct the "
             "user to tap the explicit Confirm button on screen."
         )
+        combined_context = (
+            f"{extra_context} {extra_voice_note}".strip()
+            if extra_context
+            else extra_voice_note
+        )
 
         session.state = "thinking"
         reply = await self.orchestrator.handle_turn(
@@ -274,7 +286,7 @@ class VoiceGateway:
             session.memory,
             approved_confirmation_id=None,
             channel="voice",
-            extra_context=extra_voice_note,
+            extra_context=combined_context,
         )
         session.state = "speaking"
         return reply
