@@ -173,6 +173,7 @@ export function VoiceDock() {
     status === "recording" ||
     status === "processing" ||
     status === "speaking";
+  const micLocked = status === "processing" || status === "speaking";
 
   return (
     <div className="border-t border-[#DFC0B7]/65 bg-[#F7F3ED] px-3.5 py-2 sm:px-6">
@@ -195,17 +196,24 @@ export function VoiceDock() {
             <>
               <button
                 type="button"
-                disabled={status === "processing"}
-                onPointerDown={() =>
-                  clientRef.current?.setPushToTalkActive(true)
-                }
-                onPointerUp={() =>
-                  clientRef.current?.setPushToTalkActive(false)
-                }
-                onPointerCancel={() =>
-                  clientRef.current?.setPushToTalkActive(false)
-                }
+                disabled={micLocked}
+                onPointerDown={(e) => {
+                  if (micLocked) return;
+                  e.currentTarget.setPointerCapture?.(e.pointerId);
+                  clientRef.current?.setPushToTalkActive(true);
+                }}
+                onPointerUp={() => {
+                  if (status === "recording") {
+                    clientRef.current?.setPushToTalkActive(false);
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (status === "recording") {
+                    clientRef.current?.setPushToTalkActive(false);
+                  }
+                }}
                 onKeyDown={(e) => {
+                  if (micLocked) return;
                   if (e.key === " " || e.key === "Enter") {
                     e.preventDefault();
                     clientRef.current?.setPushToTalkActive(
@@ -214,10 +222,12 @@ export function VoiceDock() {
                   }
                 }}
                 aria-pressed={status === "recording"}
-                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition-colors select-none ${
                   status === "recording"
                     ? "bg-[#BA1A1A] text-white"
-                    : "bg-[#972B07] text-white hover:bg-[#B8431F]"
+                    : micLocked
+                      ? "cursor-not-allowed bg-[#972B07]/35 text-white/90"
+                      : "bg-[#972B07] text-white hover:bg-[#B8431F]"
                 }`}
               >
                 <Mic className="h-3.5 w-3.5" aria-hidden="true" />
@@ -225,7 +235,9 @@ export function VoiceDock() {
                   ? "Recording… (Release to send)"
                   : status === "processing"
                     ? "Genie thinking…"
-                    : "Hold to Speak"}
+                    : status === "speaking"
+                      ? "Genie speaking…"
+                      : "Hold to Speak"}
               </button>
 
               {status === "speaking" && (
