@@ -40,6 +40,9 @@ export function OrdersDrawer({ open, onClose }: OrdersDrawerProps) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="orders-drawer-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="flex h-full w-full max-w-md flex-col bg-[#FDF9F3] shadow-xl">
         <div className="flex items-center justify-between border-b border-[#DFC0B7]/80 bg-white px-5 py-4">

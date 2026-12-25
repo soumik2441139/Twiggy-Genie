@@ -195,8 +195,22 @@ export function ChatPane() {
               </h1>
               <p className="mx-auto max-w-lg text-sm leading-relaxed text-[#58423B]">
                 Ask naturally in English, Hindi, or Hinglish. Your{" "}
-                <span className="font-medium capitalize text-[#1E462E]">
-                  {profile?.diet}
+                <span
+                  className={`font-medium ${
+                    profile?.diet === "nonveg"
+                      ? "text-[#93000A]"
+                      : profile?.diet === "eggetarian"
+                        ? "text-[#7A4A00]"
+                        : "text-[#1E462E]"
+                  }`}
+                >
+                  {profile?.diet === "nonveg"
+                    ? "Non-Veg"
+                    : profile?.diet === "jain"
+                      ? "Jain"
+                      : profile?.diet === "eggetarian"
+                        ? "Eggetarian"
+                        : "Veg"}
                 </span>{" "}
                 diet and allergen rules are enforced deterministically on every
                 tool call.

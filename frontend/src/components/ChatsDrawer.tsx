@@ -31,6 +31,9 @@ export function ChatsDrawer({ open, onClose }: ChatsDrawerProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Chat history"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="flex h-full w-full max-w-sm flex-col border-r border-[#DFC0B7] bg-[#FDF9F3] shadow-xl">
         <div className="flex items-center justify-between border-b border-[#DFC0B7]/75 bg-white px-5 py-4">
