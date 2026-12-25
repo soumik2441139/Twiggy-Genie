@@ -145,7 +145,7 @@ class TokenUsage(Schema):
 
 class GenerationConfig(Schema):
     max_output_tokens: int = Field(default=512, ge=32, le=4096)
-    temperature: float = Field(default=0.1, ge=0.0, le=1.0)
+    temperature: float = Field(default=0.0, ge=0.0, le=1.0)
     timeout_seconds: float = Field(default=20.0, gt=0.5, le=60.0)
 
 
