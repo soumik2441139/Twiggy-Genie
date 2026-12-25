@@ -1372,3 +1372,16 @@ def test_grounded_catalogue_guard_blocks_invented_restaurant_lists() -> None:
         enforce_grounded_catalogue_reply(fake_list, has_verified_catalogue_results=True)
         == fake_list
     )
+
+
+def test_build_closed_hours_reply_supports_english_and_hindi() -> None:
+    """Deterministic zero-LLM off-hours reply supports both English and Hindi cleanly."""
+    from genie.orchestrator import build_closed_hours_reply
+
+    en = build_closed_hours_reply("Order spicy biryani", ist_now_str="06:15 AM IST")
+    assert "10:00 AM" in en
+    assert "06:15 AM IST" in en
+
+    hi = build_closed_hours_reply("मुझे बिरयानी खाना है", ist_now_str="06:15 AM IST")
+    assert "10:00" in hi
+    assert "06:15 AM IST" in hi

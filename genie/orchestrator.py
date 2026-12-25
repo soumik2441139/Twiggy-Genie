@@ -30,6 +30,7 @@ from genie.schemas import (
     ModelRole,
     PendingPreviewBinding,
     ProviderError,
+    ProviderKind,
     ProviderResponse,
     SessionConstraints,
     TokenUsage,
@@ -43,6 +44,11 @@ from genie.schemas import (
 SYSTEM_PROMPT = """<role>
 You are Genie, Twiggy's food-ordering assistant. Understand English, Hindi, and Hinglish naturally and reply in the user's language.
 </role>
+
+<scope>
+- Stay strictly within Twiggy food ordering: restaurant discovery, menus, carts, checkout previews, order tracking/cancellation, group orders, and dietary/allergen/budget preferences.
+- Politely decline unrelated off-topic requests (coding, general knowledge, news, essays, chit-chat) in one brief sentence and redirect to food ordering.
+</scope>
 
 <facts>
 - Supported cities (exact 6): Bengaluru, Mumbai, Delhi, Hyderabad, Chennai, Pune. Never invent other cities (like Kolkata or Ahmedabad) and never claim one of these 6 cities is unserved.
@@ -424,6 +430,34 @@ def _user_explicitly_named_city(user_text: str, city: str) -> bool:
     return False
 
 
+_EXISTING_ORDER_OR_ACCOUNT_QUERY = re.compile(
+    r"\b(?:track|status|cancel|where\s+is\s+my\s+order|my\s+order|cart|profile|"
+    r"my\s+city|where\s+do\s+i\s+live|allerg|diet|budget|usual|history|past\s+order|"
+    r"कहां\s+रहता|मेरा\s+ऑर्डर|कैंसल|ट्रैक|कार्ट)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_devanagari(text: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in text)
+
+
+def build_closed_hours_reply(user_text: str, *, ist_now_str: str) -> str:
+    """Deterministic zero-LLM reply when all Twiggy kitchens are closed (2 AM–10 AM IST)."""
+    if _is_devanagari(user_text):
+        return (
+            f"अभी ({ist_now_str}) Twiggy पर कोई भी रेस्टोरेंट खुला नहीं है। "
+            "दिन के रेस्टोरेंट **सुबह 10:00 बजे से रात 11:00 बजे (IST)** तक और "
+            "लेट-नाइट रेस्टोरेंट **शाम 6:00 बजे से रात 2:00 बजे (IST)** तक खुले रहते हैं। "
+            "कृपया सुबह 10:00 बजे के बाद फिर प्रयास करें — आपकी डाइट और एलर्जी सेटिंग्स सुरक्षित हैं।"
+        )
+    return (
+        f"No Twiggy restaurants are open right now ({ist_now_str}). "
+        "Daytime kitchens operate **10:00 AM–11:00 PM IST** and late-night kitchens operate **6:00 PM–2:00 AM IST**. "
+        "Please check back after **10:00 AM IST** to browse live menus and place an order — your dietary and allergen rules stay strictly protected."
+    )
+
+
 class GenieOrchestrator:
     """Bounded orchestrator enforcing MCP-only commerce and deterministic two-stage HITL checkout."""
 
@@ -585,6 +619,61 @@ class GenieOrchestrator:
             event="turn_started",
             data={"turn_index": memory.turn_index, "state": memory.state.value},
         )
+
+        # Zero-LLM deterministic off-hours guard: between 2:00 AM and 10:00 AM IST,
+        # check live MCP availability directly before spending LLM tokens on discovery.
+        ist_now_dt = datetime.now(ZoneInfo("Asia/Kolkata"))
+        primary_adapter = self.adapters.get(ModelRole.PRIMARY)
+        if (
+            primary_adapter is not None
+            and primary_adapter.provider != ProviderKind.MOCK
+            and 2 <= ist_now_dt.hour < 10
+            and memory.pending_binding is None
+            and not _EXISTING_ORDER_OR_ACCOUNT_QUERY.search(clean_user)
+        ):
+            try:
+                probe_results, probe_traces = await self.tools.execute_batch(
+                    [
+                        ToolCall(
+                            call_id="offhours_open_check",
+                            name="search_restaurants",
+                            arguments={"limit": 1},
+                        )
+                    ]
+                )
+                probe_res = probe_results[0]
+                probe_trace = probe_traces[0]
+                probe_rests = (
+                    (probe_res.payload.get("data") or {}).get("restaurants") or []
+                    if not probe_res.is_error
+                    else None
+                )
+                if probe_rests == []:
+                    trace.tool_calls.append(probe_trace)
+                    trace.route_reason = "deterministic_all_restaurants_closed"
+                    closed_reply = build_closed_hours_reply(
+                        clean_user, ist_now_str=ist_now_dt.strftime("%I:%M %p IST")
+                    )
+                    memory.append(Message(role="assistant", text=closed_reply))
+                    memory.state = AgentState.COMPLETED
+                    trace.states.append(memory.state)
+                    trace.total_latency_ms = round((perf_counter() - t0) * 1000, 2)
+                    yield AgentStreamEvent(
+                        event="text_delta", data={"text": closed_reply}
+                    )
+                    yield AgentStreamEvent(
+                        event="turn_completed",
+                        data=AgentReply(
+                            text=closed_reply,
+                            state=memory.state,
+                            cart=memory.last_cart,
+                            trace=trace,
+                        ).model_dump(mode="json"),
+                    )
+                    return
+            except Exception:
+                # Fall through to normal orchestration if probe fails.
+                pass
 
         try:
             remaining = self.turn_deadline_seconds - (perf_counter() - t0)
