@@ -1,10 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
+  Check,
   ChefHat,
   ChevronDown,
   ChevronUp,
   Compass,
+  Copy,
+  KeyRound,
   ShieldCheck,
   Terminal,
   Utensils,
@@ -33,6 +36,102 @@ export function AuthView() {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [mcpCity, setMcpCity] = useState<string>(CITIES[0]);
+  const [mcpDiet, setMcpDiet] = useState<Diet>("veg");
+  const [mcpToken, setMcpToken] = useState<string | null>(null);
+  const [mcpGenerating, setMcpGenerating] = useState(false);
+  const [mcpCopied, setMcpCopied] = useState<string | null>(null);
+  const [mcpError, setMcpError] = useState<string | null>(null);
+
+  async function generateDemoMcpToken() {
+    setMcpError(null);
+    setMcpGenerating(true);
+    try {
+      const res = await fetch(`${COMMERCE_API_URL}/api/eval/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          diet: mcpDiet,
+          allergens: [],
+          city: mcpCity,
+          budget: 500,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Could not create test token (HTTP ${res.status}).`);
+      }
+      const data = (await res.json()) as { token?: string };
+      if (!data.token) {
+        throw new Error("Token response was empty.");
+      }
+      setMcpToken(data.token);
+    } catch (err) {
+      setMcpError(
+        err instanceof Error ? err.message : "Could not generate test token."
+      );
+    } finally {
+      setMcpGenerating(false);
+    }
+  }
+
+  async function copyVisitorMcp(kind: "url" | "cursor" | "claude" | "token") {
+    setMcpError(null);
+    const mcpUrl = `${COMMERCE_API_URL}/mcp`;
+    let payload = mcpUrl;
+    if (kind !== "url") {
+      if (!mcpToken) {
+        setMcpError("Generate an instant test token first.");
+        return;
+      }
+      if (kind === "token") {
+        payload = mcpToken;
+      } else if (kind === "cursor") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                url: mcpUrl,
+                headers: {
+                  Authorization: `Bearer ${mcpToken}`,
+                },
+              },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "claude") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                command: "npx",
+                args: [
+                  "-y",
+                  "mcp-remote",
+                  mcpUrl,
+                  "--header",
+                  `Authorization: Bearer ${mcpToken}`,
+                ],
+              },
+            },
+          },
+          null,
+          2
+        );
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(payload);
+      setMcpCopied(kind);
+      window.setTimeout(() => {
+        setMcpCopied((cur) => (cur === kind ? null : cur));
+      }, 2500);
+    } catch {
+      setMcpError("Could not copy to clipboard in this browser.");
+    }
+  }
 
   function toggleAllergen(item: string) {
     setAllergens((prev) =>
@@ -208,14 +307,142 @@ export function AuthView() {
               same 8 authenticated commerce tools used by Genie.
             </p>
             {showMcpInfo && (
-              <div className="mt-3 space-y-2 border-t border-[#DFC0B7]/70 pt-3 text-xs text-[#58423B]">
-                <p className="font-concierge-mono rounded-lg bg-white px-3 py-2 text-[11px] text-[#1C1C18] border border-[#DFC0B7]/60 break-all">
-                  {COMMERCE_API_URL}/mcp
-                </p>
-                <p>
-                  Pass <code className="font-concierge-mono">Authorization: Bearer &lt;token&gt;</code>{" "}
-                  from <code className="font-concierge-mono">POST /api/auth/login</code> or{" "}
-                  <code className="font-concierge-mono">POST /api/eval/token</code>.
+              <div className="mt-3 space-y-3 border-t border-[#DFC0B7]/70 pt-3 text-xs text-[#58423B]">
+                {/* Step 1 · Endpoint URL with one-click copy */}
+                <div className="flex items-center gap-2 rounded-lg border border-[#DFC0B7]/60 bg-white px-3 py-2">
+                  <span className="font-concierge-mono flex-1 break-all text-[11px] text-[#1C1C18]">
+                    {COMMERCE_API_URL}/mcp
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyVisitorMcp("url")}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-2.5 py-1 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                  >
+                    {mcpCopied === "url" ? (
+                      <Check className="h-3 w-3 text-[#3A684C]" />
+                    ) : (
+                      <Copy className="h-3 w-3 text-[#58423B]" />
+                    )}
+                    {mcpCopied === "url" ? "Copied" : "Copy URL"}
+                  </button>
+                </div>
+
+                {/* Step 2 · Instant visitor/judge test token generator */}
+                <div className="space-y-2 rounded-xl border border-[#DFC0B7]/70 bg-white p-3">
+                  <p className="text-[11px] font-medium text-[#1C1C18]">
+                    1-Click Quick Start (no signup required)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Test city"
+                      value={mcpCity}
+                      onChange={(e) => {
+                        setMcpCity(e.target.value);
+                        setMcpToken(null);
+                      }}
+                      className="rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] text-[#1C1C18]"
+                    >
+                      {CITIES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Test diet"
+                      value={mcpDiet}
+                      onChange={(e) => {
+                        setMcpDiet(e.target.value as Diet);
+                        setMcpToken(null);
+                      }}
+                      className="rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] text-[#1C1C18]"
+                    >
+                      <option value="veg">Veg</option>
+                      <option value="nonveg">Non-Veg</option>
+                      <option value="jain">Jain</option>
+                      <option value="eggetarian">Eggetarian</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={mcpGenerating}
+                      onClick={() => void generateDemoMcpToken()}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-[#972B07] px-3.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#B8431F] disabled:opacity-60"
+                    >
+                      <KeyRound className="h-3 w-3" aria-hidden="true" />
+                      {mcpGenerating
+                        ? "Generating…"
+                        : mcpToken
+                          ? "Regenerate Test Token"
+                          : "Generate Instant Test Token"}
+                    </button>
+                  </div>
+
+                  {mcpError && (
+                    <p className="text-[11px] text-[#93000A]">{mcpError}</p>
+                  )}
+
+                  {mcpToken && (
+                    <div className="space-y-2 border-t border-[#DFC0B7]/60 pt-2.5">
+                      <p className="text-[11px] font-medium text-[#1E462E]">
+                        Test token ready ({mcpCity} · {mcpDiet} · ₹500 budget) —
+                        copy a ready-to-paste client config:
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("cursor")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                        >
+                          {mcpCopied === "cursor" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-[#58423B]" />
+                          )}
+                          {mcpCopied === "cursor"
+                            ? "Copied Cursor JSON"
+                            : "Copy Cursor JSON"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("claude")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                        >
+                          {mcpCopied === "claude" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-[#58423B]" />
+                          )}
+                          {mcpCopied === "claude"
+                            ? "Copied Claude JSON"
+                            : "Copy Claude JSON"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("token")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-[11px] font-medium text-[#58423B] hover:bg-[#F7F3ED] hover:text-[#1C1C18]"
+                        >
+                          {mcpCopied === "token" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {mcpCopied === "token"
+                            ? "Copied Bearer Token"
+                            : "Copy Bearer Token"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <p className="text-[11px]">
+                  Already have an account? Sign in and open{" "}
+                  <strong className="font-medium text-[#1C1C18]">
+                    Preferences
+                  </strong>{" "}
+                  to copy a synced config for your own cart and orders, or call{" "}
+                  <code className="font-concierge-mono">POST /api/eval/token</code>{" "}
+                  directly.
                 </p>
                 <p className="font-concierge-mono text-[11px] text-[#1C1C18]">
                   search_restaurants · get_menu · add_to_cart · view_cart ·
