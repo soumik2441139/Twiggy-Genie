@@ -71,11 +71,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Access token stays in memory only.
   const accessTokenRef = useRef<string | null>(null);
+  const accessExpiresAtRef = useRef<number>(0);
   // Single coordinated refresh promise prevents concurrent refresh-token rotation races.
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
 
   const clearCredentials = useCallback((notice: string | null = null) => {
     accessTokenRef.current = null;
+    accessExpiresAtRef.current = 0;
     writeStoredRefreshToken(null);
     setProfile(null);
     setStatus("unauthenticated");
@@ -86,6 +88,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const applyTokens = useCallback((tokens: SessionTokens) => {
     accessTokenRef.current = tokens.access_token;
+    const ttlSeconds = Math.max(60, (tokens.expires_in || 900) - 90);
+    accessExpiresAtRef.current = Date.now() + ttlSeconds * 1000;
     writeStoredRefreshToken(tokens.refresh_token);
   }, []);
 
@@ -148,12 +152,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [clearCredentials, refreshSession]);
 
-  const getAccessToken = useCallback(() => accessTokenRef.current, []);
+  // Proactively refresh the access token before the 15-minute window expires.
+  useEffect(() => {
+    if (status !== "authenticated") return;
+    const timer = window.setInterval(() => {
+      if (Date.now() >= accessExpiresAtRef.current) {
+        void refreshSession();
+      }
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [status, refreshSession]);
+
+  const getAccessToken = useCallback(() => {
+    if (!accessTokenRef.current) return null;
+    if (accessExpiresAtRef.current > 0 && Date.now() >= accessExpiresAtRef.current) {
+      return null;
+    }
+    return accessTokenRef.current;
+  }, []);
 
   // Only idempotent reads auto-retry once after coordinated token refresh.
   const withFreshTokenRead = useCallback(
     async <T,>(fn: (token: string) => Promise<T>): Promise<T> => {
-      let token = accessTokenRef.current;
+      let token = getAccessToken();
       if (!token) {
         token = await refreshSession();
       }
@@ -212,7 +233,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const updateProfile = useCallback(
     async (body: ProfileUpdate): Promise<Profile> => {
-      const token = accessTokenRef.current ?? (await refreshSession());
+      const token = getAccessToken() ?? (await refreshSession());
       if (!token) {
         throw new ApiError(401, "UNAUTHORIZED", "Session expired. Please sign in.");
       }
