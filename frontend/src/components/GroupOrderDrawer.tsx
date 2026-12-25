@@ -86,6 +86,24 @@ export function GroupOrderDrawer({
     return tok;
   }, [getAccessToken, refreshSession]);
 
+  const withAuthRetry = useCallback(
+    async <T,>(fn: (token: string) => Promise<T>): Promise<T> => {
+      const tok = await tokenOrThrow();
+      try {
+        return await fn(tok);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          const fresh = await refreshSession();
+          if (fresh) {
+            return await fn(fresh);
+          }
+        }
+        throw err;
+      }
+    },
+    [tokenOrThrow, refreshSession]
+  );
+
   // Bounded 5-second polling while group is active (stops automatically on terminal states).
   useEffect(() => {
     if (!open || !group || TERMINAL_GROUP_STATES.has(group.status)) return;
@@ -93,8 +111,9 @@ export function GroupOrderDrawer({
     const id = window.setInterval(() => {
       void (async () => {
         try {
-          const tok = await tokenOrThrow();
-          const fresh = await commerceApi.getGroup(tok, gid);
+          const fresh = await withAuthRetry((tok) =>
+            commerceApi.getGroup(tok, gid)
+          );
           setGroup(fresh);
         } catch {
           // Ignore transient poll errors
@@ -102,7 +121,7 @@ export function GroupOrderDrawer({
       })();
     }, 5000);
     return () => window.clearInterval(id);
-  }, [open, group?.group_id, group?.status, tokenOrThrow]);
+  }, [open, group?.group_id, group?.status, withAuthRetry]);
 
   if (!open) return null;
 
@@ -111,13 +130,14 @@ export function GroupOrderDrawer({
     setError(null);
     setBusy(true);
     try {
-      const tok = await tokenOrThrow();
       const parsedBudget =
         budgetInput.trim() === "" ? null : Number(budgetInput);
-      const res = await commerceApi.createGroup(tok, {
-        display_label: displayLabel.trim() || "Host",
-        budget: parsedBudget,
-      });
+      const res = await withAuthRetry((tok) =>
+        commerceApi.createGroup(tok, {
+          display_label: displayLabel.trim() || "Host",
+          budget: parsedBudget,
+        })
+      );
       setGroup(res.group);
       setShareToken(res.invite_token);
     } catch (err) {
@@ -132,11 +152,12 @@ export function GroupOrderDrawer({
     setError(null);
     setBusy(true);
     try {
-      const tok = await tokenOrThrow();
-      const joined = await commerceApi.joinGroup(tok, {
-        invite_token: inviteTokenInput.trim(),
-        display_label: displayLabel.trim() || "Guest",
-      });
+      const joined = await withAuthRetry((tok) =>
+        commerceApi.joinGroup(tok, {
+          invite_token: inviteTokenInput.trim(),
+          display_label: displayLabel.trim() || "Guest",
+        })
+      );
       setGroup(joined);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to join group.");
@@ -150,8 +171,9 @@ export function GroupOrderDrawer({
     setSearching(true);
     setError(null);
     try {
-      const tok = await tokenOrThrow();
-      const res = await commerceApi.searchRestaurants(tok, searchQuery);
+      const res = await withAuthRetry((tok) =>
+        commerceApi.searchRestaurants(tok, searchQuery)
+      );
       setSearchResults(res.restaurants);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Search failed.");
