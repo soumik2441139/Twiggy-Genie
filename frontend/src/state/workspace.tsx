@@ -373,17 +373,33 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (threadId: string) => {
       if (!profile?.id) return;
       const uid = profile.id;
+      let shouldClearActive = threadId === activeThreadId;
       setThreads((prev) => {
         const next = prev.filter((t) => t.id !== threadId);
+        if (next.length === 0) {
+          shouldClearActive = true;
+        }
         writeStoredThreads(uid, next);
         return next;
       });
-      if (threadId === activeThreadId) {
+      if (shouldClearActive) {
+        chatAbortRef.current?.abort();
         setMessages([]);
+        setPendingConfirmation(null);
         setActiveThreadId(nextId("chat"));
+        void (async () => {
+          const token = getAccessToken() ?? (await refreshSession());
+          if (token) {
+            try {
+              await genieApi.resetSession(token);
+            } catch {
+              // Best-effort session reset; backend orders/preferences stay intact
+            }
+          }
+        })();
       }
     },
-    [profile?.id, activeThreadId]
+    [profile?.id, activeThreadId, getAccessToken, refreshSession]
   );
 
   // Invalidate pending confirmation whenever profile version changes
