@@ -727,7 +727,28 @@ export function GroupOrderDrawer({
               )}
 
               {/* Leave / Cancel Controls */}
-              {!TERMINAL_GROUP_STATES.has(group.status) && (
+              {TERMINAL_GROUP_STATES.has(group.status) ? (
+                <div className="flex items-center justify-between gap-2 rounded-[16px] border border-[#DFC0B7]/80 bg-white px-4 py-3">
+                  <span className="text-[11px] text-[#58423B]">
+                    This group is {group.status.toLowerCase()}.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroup(null);
+                      setShareToken(null);
+                      setPreview(null);
+                      setSearchResults([]);
+                      setMenuDishes([]);
+                      setSelectedRest(null);
+                      setError(null);
+                    }}
+                    className="rounded-full bg-[#972B07] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#B8431F]"
+                  >
+                    Start or Join New Group
+                  </button>
+                </div>
+              ) : (
                 <div className="flex justify-end pt-1">
                   {group.is_host ? (
                     <button
@@ -736,12 +757,23 @@ export function GroupOrderDrawer({
                       onClick={() =>
                         void (async () => {
                           setBusy(true);
+                          setError(null);
                           try {
-                            const tok = await tokenOrThrow();
-                            setGroup(
-                              await commerceApi.cancelGroup(tok, group.group_id)
+                            await withAuthRetry((tok) =>
+                              commerceApi.cancelGroup(tok, group.group_id)
                             );
+                            setGroup(null);
+                            setShareToken(null);
                             setPreview(null);
+                            setSearchResults([]);
+                            setMenuDishes([]);
+                            setSelectedRest(null);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not cancel group."
+                            );
                           } finally {
                             setBusy(false);
                           }
@@ -759,10 +791,20 @@ export function GroupOrderDrawer({
                       onClick={() =>
                         void (async () => {
                           setBusy(true);
+                          setError(null);
                           try {
-                            const tok = await tokenOrThrow();
-                            await commerceApi.leaveGroup(tok, group.group_id);
+                            await withAuthRetry((tok) =>
+                              commerceApi.leaveGroup(tok, group.group_id)
+                            );
                             setGroup(null);
+                            setShareToken(null);
+                            setPreview(null);
+                          } catch (err) {
+                            setError(
+                              err instanceof Error
+                                ? err.message
+                                : "Could not leave group."
+                            );
                           } finally {
                             setBusy(false);
                           }
