@@ -1,6 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, X } from "lucide-react";
-import { ApiError } from "../api/client";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Terminal,
+  X,
+} from "lucide-react";
+import { ApiError, COMMERCE_API_URL } from "../api/client";
 import { useAuth } from "../state/auth";
 import { useWorkspace } from "../state/workspace";
 import { CITIES, RECOGNIZED_ALLERGENS, type Diet } from "../types/contracts";
@@ -11,7 +18,7 @@ interface ProfileDrawerProps {
 }
 
 export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
-  const { profile, updateProfile } = useAuth();
+  const { profile, updateProfile, getAccessToken, refreshSession } = useAuth();
   const { refreshAuthoritativeState, invalidateLocalConfirmation } =
     useWorkspace();
 
@@ -27,6 +34,9 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [mcpCopying, setMcpCopying] = useState<string | null>(null);
+  const [mcpCopied, setMcpCopied] = useState<string | null>(null);
+  const [mcpCopyError, setMcpCopyError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !profile) return;
@@ -83,6 +93,65 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function copyMcpPayload(kind: "cursor" | "claude" | "token") {
+    setMcpCopyError(null);
+    setMcpCopying(kind);
+    try {
+      // Refresh first so the copied JWT has a full ~15-minute validity window.
+      const token = (await refreshSession()) ?? getAccessToken();
+      if (!token) {
+        setMcpCopyError("Session expired — please sign in again.");
+        return;
+      }
+      const mcpUrl = `${COMMERCE_API_URL}/mcp`;
+      let payload = token;
+      if (kind === "cursor") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                url: mcpUrl,
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+              },
+            },
+          },
+          null,
+          2
+        );
+      } else if (kind === "claude") {
+        payload = JSON.stringify(
+          {
+            mcpServers: {
+              "twiggy-genie": {
+                command: "npx",
+                args: [
+                  "-y",
+                  "mcp-remote",
+                  mcpUrl,
+                  "--header",
+                  `Authorization: Bearer ${token}`,
+                ],
+              },
+            },
+          },
+          null,
+          2
+        );
+      }
+      await navigator.clipboard.writeText(payload);
+      setMcpCopied(kind);
+      window.setTimeout(() => {
+        setMcpCopied((cur) => (cur === kind ? null : cur));
+      }, 2500);
+    } catch {
+      setMcpCopyError("Could not copy to clipboard in this browser.");
+    } finally {
+      setMcpCopying(null);
     }
   }
 
@@ -247,6 +316,84 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
           >
             {saving ? "Saving…" : "Save Preferences"}
           </button>
+
+          <div className="space-y-3 rounded-[18px] border border-[#DFC0B7]/85 bg-white p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Terminal className="h-4 w-4 text-[#005685]" aria-hidden="true" />
+                <h3 className="font-editorial text-sm font-semibold text-[#1C1C18]">
+                  Connect External AI (MCP)
+                </h3>
+              </div>
+              <span className="font-concierge-mono rounded-full border border-[#DFC0B7]/70 bg-[#F7F3ED] px-2 py-0.5 text-[10px] text-[#005685]">
+                /mcp
+              </span>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#58423B]">
+              Copy a ready-to-paste config for Cursor, Claude Desktop, or MCP
+              Inspector to order from your synced account.
+            </p>
+
+            <p className="font-concierge-mono break-all rounded-[10px] border border-[#DFC0B7]/60 bg-[#F7F3ED] px-2.5 py-1.5 text-[10px] text-[#1C1C18]">
+              {COMMERCE_API_URL}/mcp
+            </p>
+
+            {mcpCopyError && (
+              <p className="text-[11px] text-[#93000A]">{mcpCopyError}</p>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("cursor")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "cursor" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "cursor" ? "Copied Cursor JSON" : "Copy Cursor JSON"}
+              </button>
+
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("claude")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "claude" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "claude" ? "Copied Claude JSON" : "Copy Claude JSON"}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={mcpCopying !== null}
+              onClick={() => void copyMcpPayload("token")}
+              className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7]/80 bg-white px-3 py-1.5 text-[11px] font-medium text-[#58423B] transition-colors hover:bg-[#F7F3ED] hover:text-[#1C1C18] disabled:opacity-60"
+            >
+              {mcpCopied === "token" ? (
+                <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {mcpCopied === "token"
+                ? "Copied Bearer Token"
+                : "Copy Bearer Token (for MCP Inspector)"}
+            </button>
+
+            <p className="text-[10px] text-[#58423B]">
+              Refreshes a 15-minute session token tied to your account — do not
+              share it publicly.
+            </p>
+          </div>
         </form>
       </div>
     </div>
