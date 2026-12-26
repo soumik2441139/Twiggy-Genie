@@ -109,6 +109,7 @@ class GroupOrder(Base):
             name="group_order_status",
         ),
         Index("ix_group_orders_host_created", "host_user_id", "created_at"),
+        Index("ix_group_orders_expires", "invite_expires_at"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     host_user_id: Mapped[str] = mapped_column(
@@ -118,7 +119,7 @@ class GroupOrder(Base):
         String(80), ForeignKey("restaurants.id")
     )
     invite_digest: Mapped[str] = mapped_column(String(64), unique=True)
-    invite_expires_at: Mapped[datetime] = mapped_column(index=True)
+    invite_expires_at: Mapped[datetime] = mapped_column()
     invite_revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     budget_minor: Mapped[int | None] = mapped_column(Integer)
@@ -133,6 +134,7 @@ class GroupOrder(Base):
 
 class GroupOrderMember(Base):
     __tablename__ = "group_order_members"
+    __table_args__ = (Index("ix_group_order_members_user", "user_id"),)
     group_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), primary_key=True
     )
@@ -140,7 +142,6 @@ class GroupOrderMember(Base):
         String(36),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
     display_label: Mapped[str] = mapped_column(String(64))
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
@@ -151,10 +152,11 @@ class GroupOrderItem(Base):
     __table_args__ = (
         CheckConstraint("quantity BETWEEN 1 AND 20", name="group_item_quantity"),
         UniqueConstraint("group_id", "user_id", "dish_id", name="uq_group_member_dish"),
+        Index("ix_group_order_items_group", "group_id"),
     )
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     group_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("group_orders.id", ondelete="CASCADE"), index=True
+        String(36), ForeignKey("group_orders.id", ondelete="CASCADE")
     )
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE")

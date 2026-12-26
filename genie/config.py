@@ -52,7 +52,7 @@ class GenieSettings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    environment: Literal["development", "production"] = "development"
+    environment: Literal["development", "test", "production"] = "development"
     database_url: SecretStr | None = None
     commerce_base_url: str = "http://127.0.0.1:8000"
     mcp_url: str = "http://127.0.0.1:8000/mcp"

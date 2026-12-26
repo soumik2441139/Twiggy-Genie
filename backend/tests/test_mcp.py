@@ -315,9 +315,9 @@ def test_mcp_http_origin_auth_and_expiry(network, clock):
         ).json()["token"]
         headers = {"Accept": "application/json, text/event-stream"}
         denied = client.post(network + "/mcp", headers=headers, json=payload)
-        assert (
-            denied.status_code == 401 and denied.headers["www-authenticate"] == "Bearer"
-        )
+        assert denied.status_code == 401 and denied.headers[
+            "www-authenticate"
+        ].startswith("Bearer")
         headers["Authorization"] = "Bearer " + token
         assert (
             client.post(

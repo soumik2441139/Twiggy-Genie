@@ -40,6 +40,6 @@ Runs the 40-intent natural-language evaluation dataset (`data/private/official-v
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Gemini 4 Neon (Primary, afternoon) | 36 / 40 (90.0%) | 36 / 36 (100.0%) | 0 | 2.73 | 36.86s (35.32s / 59.38s) | 0 | $2.95 |
 | Gemini 4 Neon (Primary, dinner) | 36 / 40 (90.0%) | 36 / 36 (100.0%) | 0 | 2.58 | 40.42s (40.60s / 63.73s) | 5 (all recovered) | $2.52 |
-| Amazon Nova 2 Lite (Fallback solo) | 32 / 40 (80.0%) | 32 / 36 (88.9%) | 0 | 2.98 | 11.17s (9.81s / 25.00s) | 0 | $0.22 |
+| Amazon Nova 2 Lite (Fallback solo) | 32 / 40 (80.0%) | 32 / 36 (88.9%) | 0 | 2.33 | 23.89s (16.19s / 45.78s) | 0 | $0.22 |
 
 The 4 non-passing intents (`#15`, `#20`, `#29`, `#34`) request dishes with zero matches in the official 120-restaurant / 3,000-dish dataset (Delhi biryani, Pune biryani, Mumbai dessert ≤ ₹150, Hyderabad dessert ≤ ₹150); Genie verifies via MCP and declines without hallucinating.

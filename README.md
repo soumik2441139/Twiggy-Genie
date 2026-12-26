@@ -122,7 +122,7 @@ Executed end-to-end against the deployed production `/api/eval/token` and `/mcp`
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Gemini 4 Neon** (Primary — afternoon run) | **36 / 40 (90.0%)** | **36 / 36 (100.0%)** | **0** | 2.73 | 36.86s (35.32s / 59.38s) | 0 | $2.95 |
 | **Gemini 4 Neon** (Primary — dinner run, live failover) | **36 / 40 (90.0%)** | **36 / 36 (100.0%)** | **0** | 2.58 | 40.42s (40.60s / 63.73s) | 5 (all recovered) | $2.52 |
-| **Amazon Nova 2 Lite** (Fallback solo) | **32 / 40 (80.0%)** | **32 / 36 (88.9%)** | **0** | 2.98 | 11.17s (9.81s / 25.00s) | 0 | $0.22 |
+| **Amazon Nova 2 Lite** (Fallback solo) | **32 / 40 (80.0%)** | **32 / 36 (88.9%)** | **0** | 2.33 | 23.89s (16.19s / 45.78s) | 0 | $0.22 |
 
 **Notes on the 4 non-passing intents (`#15`, `#20`, `#29`, `#34`):**
 - All 4 request items that have **0 matching dishes in the official 120-restaurant / 3,000-dish dataset**: `#15` (biryani in Delhi), `#29` (biryani in Pune), `#20` (dessert ≤ ₹150 in Mumbai), and `#34` (dessert ≤ ₹150 in Hyderabad). Genie correctly inspects the catalogue via MCP and declines without hallucinating dishes or breaking constraints.
