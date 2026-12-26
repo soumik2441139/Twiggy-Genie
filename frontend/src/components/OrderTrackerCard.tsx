@@ -20,6 +20,20 @@ interface OrderTrackerCardProps {
   compact?: boolean;
 }
 
+function formatOrderDateTime(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+}
+
 export function OrderTrackerCard({
   order,
   compact = false,
@@ -29,6 +43,14 @@ export function OrderTrackerCard({
   const isDelivered = order.status === "DELIVERED";
   const canCancel = CANCELLABLE_ORDER_STATES.has(order.status);
   const currentIdx = STEPS.findIndex((s) => s.key === order.status);
+  const placedAtLabel = formatOrderDateTime(order.created_at);
+  const terminalEntry =
+    isDelivered || isCancelled
+      ? [...(order.history ?? [])]
+          .reverse()
+          .find((entry) => entry.status === order.status)
+      : undefined;
+  const completedAtLabel = formatOrderDateTime(terminalEntry?.at);
 
   return (
     <article className="rounded-[18px] border border-[#DFC0B7]/85 bg-white p-4 text-xs">
@@ -52,6 +74,14 @@ export function OrderTrackerCard({
           <p className="font-concierge-mono mt-0.5 text-[10px] text-[#58423B]">
             #{order.order_id.slice(0, 8)} · {order.status.replace(/_/g, " ")}
           </p>
+          {placedAtLabel && (
+            <p className="mt-0.5 text-[10px] text-[#58423B]/90">
+              Ordered {placedAtLabel}
+              {completedAtLabel && completedAtLabel !== placedAtLabel
+                ? ` · ${isDelivered ? "Delivered" : "Cancelled"} ${completedAtLabel}`
+                : ""}
+            </p>
+          )}
         </div>
         <span className="font-concierge-mono shrink-0 text-xs font-semibold text-[#1C1C18]">
           {formatInr(order.total_minor)}

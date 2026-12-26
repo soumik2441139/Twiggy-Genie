@@ -31,6 +31,10 @@ export function CartPanel() {
     (o) => !TERMINAL_ORDER_STATES.has(o.status)
   );
   const hasItems = Boolean(cart && Array.isArray(cart.items) && cart.items.length > 0);
+  const totalItemCount = (cart?.items ?? []).reduce(
+    (sum, item) => sum + item.quantity,
+    0
+  );
 
   return (
     <aside
@@ -45,11 +49,11 @@ export function CartPanel() {
             <h2 className="font-editorial text-base font-semibold text-[#1C1C18]">
               Your Order
             </h2>
-            {cart && (
-              <span className="font-concierge-mono rounded-full bg-[#F1EDE7] px-2 py-0.5 text-[10px] text-[#58423B]">
-                v{cart.version}
-              </span>
-            )}
+            <span className="rounded-full bg-[#F1EDE7] px-2.5 py-0.5 text-[11px] font-medium text-[#58423B]">
+              {totalItemCount > 0
+                ? `${totalItemCount} ${totalItemCount === 1 ? "item" : "items"}`
+                : "Empty"}
+            </span>
           </div>
           <button
             type="button"
