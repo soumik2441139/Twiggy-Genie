@@ -193,9 +193,26 @@ class BedrockConverseAdapter:
                 if blocks:
                     wire_msgs.append({"role": "user", "content": blocks})
 
+        # Split static SYSTEM_PROMPT from dynamic <session_state> so Bedrock Prompt
+        # Caching reuses the identical ~4k-token prefix (system + 8 MCP tool schemas)
+        # across steps and users at 75% lower input cost ($0.0825/1M vs $0.33/1M).
+        marker = "\n\n<session_state>"
+        if marker in system_prompt:
+            static_sys, dynamic_tail = system_prompt.split(marker, 1)
+            system_blocks: list[dict[str, Any]] = [
+                {"text": static_sys},
+                {"cachePoint": {"type": "default"}},
+                {"text": f"<session_state>{dynamic_tail}"},
+            ]
+        else:
+            system_blocks = [
+                {"text": system_prompt},
+                {"cachePoint": {"type": "default"}},
+            ]
+
         kwargs: dict[str, Any] = {
             "modelId": self.model_id,
-            "system": [{"text": system_prompt}],
+            "system": system_blocks,
             "messages": wire_msgs,
             "inferenceConfig": {
                 "maxTokens": config.max_output_tokens,
@@ -203,6 +220,9 @@ class BedrockConverseAdapter:
             },
         }
         if tools:
+            # Deterministic tool ordering keeps the cached prefix stable; Nova 2 Lite
+            # supports cachePoint in system/messages (not inside toolConfig).
+            ordered_tools = sorted(tools, key=lambda t: t.name)
             kwargs["toolConfig"] = {
                 "tools": [
                     {
@@ -212,7 +232,7 @@ class BedrockConverseAdapter:
                             "inputSchema": {"json": t.input_schema},
                         }
                     }
-                    for t in tools
+                    for t in ordered_tools
                 ]
             }
         return kwargs
@@ -635,13 +655,14 @@ class GeminiDeveloperAdapter:
     ) -> Any:
         tool_objs: list[Any] | None = None
         if tools:
+            # Deterministic tool ordering maximizes Gemini implicit prefix cache hits.
             decls = [
                 types_mod.FunctionDeclaration(
                     name=t.name,
                     description=t.description,
                     parameters_json_schema=t.input_schema,
                 )
-                for t in tools
+                for t in sorted(tools, key=lambda item: item.name)
             ]
             tool_objs = [types_mod.Tool(function_declarations=decls)]
 
