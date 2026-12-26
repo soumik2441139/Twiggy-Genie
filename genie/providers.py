@@ -372,10 +372,21 @@ class BedrockConverseAdapter:
                     with contextlib.suppress(Exception):
                         close_fn()
 
+        full_text = "".join(texts)
+        if not full_text.strip() and not calls:
+            raise ProviderError(
+                ErrorKind.INVALID_OUTPUT,
+                f"{self.provider} returned empty output (finish_reason={finish_reason}).",
+                provider=self.provider,
+                model_id=self.model_id,
+                retryable=True,
+                allow_fallback=True,
+            )
+
         final = ProviderResponse(
             provider=self.provider,
             model_id=self.model_id,
-            text="".join(texts),
+            text=full_text,
             tool_calls=calls,
             usage=usage,
             finish_reason=finish_reason,
@@ -666,10 +677,14 @@ class GeminiDeveloperAdapter:
             ]
             tool_objs = [types_mod.Tool(function_declarations=decls)]
 
+        # Gemini thinking tokens count against max_output_tokens; ensure enough
+        # headroom so thinking never truncates visible text or tool calls to empty.
+        effective_max_tokens = max(config.max_output_tokens, 2048)
+
         return types_mod.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=config.temperature,
-            max_output_tokens=config.max_output_tokens,
+            max_output_tokens=effective_max_tokens,
             tools=tool_objs,
             automatic_function_calling=types_mod.AutomaticFunctionCallingConfig(
                 disable=True
@@ -838,10 +853,21 @@ class GeminiDeveloperAdapter:
                     with contextlib.suppress(Exception):
                         close_fn()
 
+        full_text = "".join(texts)
+        if not full_text.strip() and not calls:
+            raise ProviderError(
+                ErrorKind.INVALID_OUTPUT,
+                f"{self.provider} returned empty output (finish_reason={finish_reason}).",
+                provider=self.provider,
+                model_id=self.model_id,
+                retryable=True,
+                allow_fallback=True,
+            )
+
         final = ProviderResponse(
             provider=self.provider,
             model_id=self.model_id,
-            text="".join(texts),
+            text=full_text,
             tool_calls=calls,
             usage=usage,
             finish_reason=finish_reason,
