@@ -49,7 +49,7 @@ Pass the same `Authorization: Bearer <token>` header to `/mcp` (Streamable HTTP)
 
 | Area | Status | Details |
 | --- | --- | --- |
-| **M1 Auth & Profile** | Live | Email/password signup & login, Argon2id hashing, JWT + refresh tokens, per-user isolation, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, city, default budget |
+| **M1 Auth & Profile** | Live | Email/password signup & login, Argon2id hashing, opaque bearer + refresh tokens (SHA-256 hashed), per-user isolation, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, city, default budget |
 | **M2 Commerce API** | Live | 120 restaurants, 3,000 dishes, filters + distance-based ETA, closed-restaurant blocking, simulated order lifecycle (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) |
 | **M3 Remote MCP Server** | Live | Streamable HTTP at `/mcp`, all 8 typed tools, Bearer auth + OAuth 2.1 (PKCE `S256` + DCR), verified in Claude Web; `place_order` requires unexpired server-issued `confirmation_id` |
 | **M4 Genie Agent** | Live | Multi-turn edits, clarifying questions on ambiguous requests, mandatory preview + explicit confirmation before ordering |

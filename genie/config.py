@@ -1,7 +1,7 @@
 """Authoritative model registry and configuration for Twiggy Genie.
 
-Text intelligence: Amazon Nova 2 Lite (primary) + Anthropic Claude Haiku 4.5 (secondary)
-via Amazon Bedrock exclusively.
+Text intelligence: Gemini 4 Neon (primary via Gemini Developer API) + Amazon Nova 2 Lite
+(fallback via Amazon Bedrock), with optional Bedrock Claude Haiku 4.5 compatibility.
 Voice intelligence: Gemini Live API (gemini-live-1 primary, gemini-4-live alt BidiGenerateContent)
 via Gemini Developer API key (v1beta).
 """
@@ -32,7 +32,7 @@ SUPPORTED_VOICE_MODELS: frozenset[str] = frozenset({"gemini-live-1", "gemini-4-l
 def validate_text_model(model_id: str) -> str:
     if model_id not in SUPPORTED_TEXT_MODELS:
         raise ValueError(
-            f"Unsupported text model '{model_id}'. Supported Bedrock models: {sorted(SUPPORTED_TEXT_MODELS)}"
+            f"Unsupported text model '{model_id}'. Supported text models: {sorted(SUPPORTED_TEXT_MODELS)}"
         )
     return model_id
 
