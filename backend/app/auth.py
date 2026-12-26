@@ -242,20 +242,30 @@ class Auth:
             return user.id
 
     def issue_oauth_tokens(
-        self, user_id: str, *, code_digest: str | None = None
+        self,
+        user_id: str,
+        *,
+        code_digest: str | None = None,
+        code_exp: int | None = None,
     ) -> tuple[str, str | None, int]:
         """Issue an AuthSession access/refresh pair after PKCE verification.
 
         When ``code_digest`` is provided, atomically records single-use consumption
-        in the same PostgreSQL transaction so OAuth authorization codes cannot be
-        replayed (RFC 6749 section 4.1.2).
+        in the same PostgreSQL transaction using the code's immutable expiry minute
+        so OAuth authorization codes cannot be replayed across minute boundaries
+        and cannot be pruned early by ``maintenance.py`` (RFC 6749 section 4.1.2).
         """
         with self.db.transaction() as session:
             if code_digest:
                 sentinel_key = f"oauthc:{code_digest[:56]}"
+                exp_minute = (
+                    int(code_exp) // 60
+                    if code_exp is not None
+                    else int(self.clock().timestamp()) // 60
+                )
                 inserted = session.execute(
                     insert(RateBucket)
-                    .values(key=sentinel_key, minute=0, count=1)
+                    .values(key=sentinel_key, minute=exp_minute, count=1)
                     .on_conflict_do_nothing(index_elements=["key", "minute"])
                     .returning(RateBucket.key)
                 ).scalar_one_or_none()

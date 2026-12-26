@@ -764,7 +764,11 @@ class PostgresSessionStore:
     ) -> bool:
         import hashlib
 
-        bucket_id = int(datetime.now(UTC).timestamp()) // max(1, window_seconds)
+        now_s = int(datetime.now(UTC).timestamp())
+        window_mins = max(1, window_seconds // 60)
+        # Store bucket start in epoch-minutes so maintenance.py's minute-based
+        # retention cutoff never prunes active hourly or per-minute quotas.
+        bucket_minute = (now_s // max(1, window_seconds)) * window_mins
         uid_hash = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:32]
         key = f"gq:{scope}:{window_seconds}:{uid_hash}"[:64]
         try:
@@ -777,14 +781,16 @@ class PostgresSessionStore:
                     DO UPDATE SET count = rate_buckets.count + 1
                     RETURNING count
                     """,
-                    (key, bucket_id),
+                    (key, bucket_minute),
                 )
                 row = cur.fetchone()
                 conn.commit()
                 return row is not None and int(row[0]) <= limit
-        except Exception:
-            # Fail open on transient quota-table error so legitimate traffic isn't broken.
-            return True
+        except Exception as exc:
+            # Fail closed on quota store failure so paid inference cannot bypass limits.
+            raise SessionStorageError(
+                f"Quota enforcement failed: {type(exc).__name__}"
+            ) from exc
 
     async def check_quota(
         self,

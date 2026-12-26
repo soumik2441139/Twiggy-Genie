@@ -567,14 +567,17 @@ def create_genie_app(
     async def _enforce_genie_quota(
         user_id: str, *, scope: str, per_min: int, per_hour: int
     ) -> None:
-        ok_min, ok_hr = await asyncio.gather(
-            runtime.session_store.check_quota(
-                scope=scope, user_id=user_id, limit=per_min, window_seconds=60
-            ),
-            runtime.session_store.check_quota(
-                scope=scope, user_id=user_id, limit=per_hour, window_seconds=3600
-            ),
-        )
+        try:
+            ok_min, ok_hr = await asyncio.gather(
+                runtime.session_store.check_quota(
+                    scope=scope, user_id=user_id, limit=per_min, window_seconds=60
+                ),
+                runtime.session_store.check_quota(
+                    scope=scope, user_id=user_id, limit=per_hour, window_seconds=3600
+                ),
+            )
+        except SessionStorageError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from None
         if not ok_min or not ok_hr:
             retry_after = "60" if not ok_min else "3600"
             raise HTTPException(

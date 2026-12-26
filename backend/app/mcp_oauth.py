@@ -46,8 +46,14 @@ def _signing_key(settings: Settings) -> bytes:
         and settings.oauth_signing_secret.get_secret_value().strip()
     ):
         secret_material = settings.oauth_signing_secret.get_secret_value().strip()
+    elif settings.environment in {"staging", "production"}:
+        raise RuntimeError(
+            "OAUTH_SIGNING_SECRET must be configured in staging/production environments."
+        )
     else:
-        secret_material = settings.database_url.get_secret_value()
+        secret_material = (
+            f"dev-only-oauth-fallback:{settings.database_url.get_secret_value()}"
+        )
     seed = f"twiggy-mcp-oauth-v1:{secret_material}"
     return hashlib.sha256(seed.encode("utf-8")).digest()
 
@@ -530,10 +536,13 @@ def register_mcp_oauth(
                 return _oauth_error("invalid_grant", "PKCE verification failed.")
 
             code_digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
+            code_exp = int(data.get("exp", 0))
             try:
                 access, refresh, expires_in = await run_in_threadpool(
                     lambda: auth.issue_oauth_tokens(
-                        str(data["uid"]), code_digest=code_digest
+                        str(data["uid"]),
+                        code_digest=code_digest,
+                        code_exp=code_exp,
                     )
                 )
             except DomainError as exc:
