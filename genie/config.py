@@ -59,7 +59,7 @@ class GenieSettings(BaseSettings):
     bedrock_region: str = "us-east-1"
     bedrock_primary_model: str = BEDROCK_PRIMARY_MODEL
     bedrock_secondary_model: str = BEDROCK_SECONDARY_MODEL
-    genie_primary_provider: Literal["bedrock"] = "bedrock"
+    genie_primary_provider: Literal["bedrock", "gemini"] = "bedrock"
     genie_secondary_provider: Literal["gemini", "bedrock"] = "gemini"
     gemini_secondary_model: str = GEMINI_SECONDARY_MODEL
     gemini_secondary_thinking_level: Literal["low", "medium", "high"] = "medium"

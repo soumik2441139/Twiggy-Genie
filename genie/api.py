@@ -452,13 +452,16 @@ def create_genie_app(
 
     @app.get("/health/ready")
     def ready() -> dict[str, Any]:
+        primary = runtime.adapters.get(ModelRole.PRIMARY)
         secondary = runtime.adapters.get(ModelRole.SECONDARY)
         return {
             "status": "ready",
             "session_durable": runtime.session_store.is_durable,
             "voice_available": runtime.settings.is_voice_configured,
             "primary_provider": runtime.settings.genie_primary_provider,
+            "primary_model": primary.model_id if primary is not None else None,
             "secondary_provider": runtime.settings.genie_secondary_provider,
+            "secondary_model": secondary.model_id if secondary is not None else None,
             "secondary_enabled": secondary is not None,
         }
 

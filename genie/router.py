@@ -21,7 +21,7 @@ def select_model_role(
 
     primary_model = role_models.get(ModelRole.PRIMARY)
     if primary_model and breakers.is_available(primary_model):
-        return ModelRole.PRIMARY, "primary_nova_2_lite"
+        return ModelRole.PRIMARY, f"primary_{primary_model}"
 
     if sec_model and breakers.is_available(sec_model):
         return ModelRole.SECONDARY, "primary_circuit_open"

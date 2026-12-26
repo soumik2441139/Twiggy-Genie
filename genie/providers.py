@@ -915,12 +915,34 @@ def bedrock_text_adapters(
 
 
 def build_text_adapters(settings: "GenieSettings") -> dict[ModelRole, ModelAdapter]:
-    """Build production text adapters from settings (Nova primary + Gemini Neon secondary).
+    """Build production text adapters from settings.
 
-    Never substitutes MockAdapter. When Gemini secondary is disabled or unconfigured,
-    omits ModelRole.SECONDARY so Nova continues operating without auto-routing to Haiku.
+    Supports either:
+    - Gemini 4 Neon primary + Amazon Nova 2 Lite fallback (GENIE_PRIMARY_PROVIDER=gemini), or
+    - Amazon Nova 2 Lite primary + Gemini 4 Neon secondary (GENIE_PRIMARY_PROVIDER=bedrock).
+
+    Never substitutes MockAdapter. When Gemini is unconfigured, falls back to Nova 2 Lite.
     """
-    adapters: dict[ModelRole, ModelAdapter] = {
+    if (
+        settings.genie_primary_provider == "gemini"
+        and settings.gemini_api_key is not None
+        and settings.gemini_api_key.get_secret_value().strip()
+    ):
+        adapters: dict[ModelRole, ModelAdapter] = {
+            ModelRole.PRIMARY: GeminiDeveloperAdapter(
+                model_id=settings.gemini_secondary_model,
+                api_key=settings.gemini_api_key.get_secret_value(),
+                thinking_level=settings.gemini_secondary_thinking_level,
+            )
+        }
+        if settings.genie_secondary_provider == "bedrock":
+            adapters[ModelRole.SECONDARY] = BedrockConverseAdapter(
+                model_id=settings.bedrock_primary_model,
+                region=settings.bedrock_region,
+            )
+        return adapters
+
+    adapters = {
         ModelRole.PRIMARY: BedrockConverseAdapter(
             model_id=settings.bedrock_primary_model,
             region=settings.bedrock_region,
