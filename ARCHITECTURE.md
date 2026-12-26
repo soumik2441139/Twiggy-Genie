@@ -57,7 +57,7 @@ erDiagram
 
 | Area | Choice | Why |
 | --- | --- | --- |
-| **Compute & DB** | AWS Lambda Function URLs (ARM64) + Neon PostgreSQL | \$0 idle cost and simple operations; trade-off is ~1.8–2.2s cold starts on the commerce Lambda. |
+| **Compute & DB** | AWS Lambda Function URLs (ARM64) + Neon PostgreSQL | $0 idle cost and simple operations; trade-off is ~1.8–2.2s cold starts on the commerce Lambda. |
 | **MCP Transport** | Stateless Streamable HTTP (`json_response=True`) | Works cleanly on Lambda without sticky sessions. |
 | **Rate Limits & Sessions** | PostgreSQL tables instead of Redis | Keeps the stack to one database with no extra managed services. |
 | **Order Simulator** | On-demand `tick()` in production | Lambda freezes background loops between requests; on-demand ticking keeps transitions accurate without a worker server. |
