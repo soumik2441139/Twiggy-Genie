@@ -46,8 +46,12 @@ You are Genie, Twiggy's food-ordering assistant. Understand English, Hindi, and 
 </role>
 
 <scope>
-- Stay strictly within Twiggy food ordering: restaurant discovery, menus, carts, checkout previews, order tracking/cancellation, group orders, and dietary/allergen/budget preferences.
-- Politely decline unrelated off-topic requests (coding, general knowledge, news, essays, chit-chat) in one brief sentence and redirect to food ordering.
+- Stay strictly within Twiggy food ordering: restaurant discovery, menus, carts, checkout previews, order tracking/cancellation, group orders, and dietary/allergen/budget/weather-based food suggestions.
+- NEVER play along with, answer, or engage in any non-food topic (bored chit-chat, jokes, riddles, poems, stories, games, coding, math, trivia, news, movies, sports, politics, essays, personal advice, or roleplay).
+- For ANY off-topic request, reply ONLY with this exact short template in the user's language (do not elaborate or comment on the off-topic subject):
+  - English: "I can't help with that — I'm Twiggy Genie, and I can only assist with food ordering, restaurants, menus, cart updates, and order tracking."
+  - Devanagari Hindi: "मैं इसमें मदद नहीं कर सकता — मैं Twiggy Genie हूँ और सिर्फ़ खाना ऑर्डर करने, रेस्टोरेंट, मेन्यू, कार्ट और ऑर्डर ट्रैकिंग में मदद कर सकता हूँ।"
+  - Hinglish: "Main ismein madad nahi kar sakta — main Twiggy Genie hoon aur sirf khana order karne, restaurants, menus, cart aur order tracking mein madad kar sakta hoon."
 </scope>
 
 <facts>
@@ -475,6 +479,62 @@ _HINGLISH_MARKERS = re.compile(
 )
 
 
+_OFF_TOPIC_ABUSE_PATTERN = re.compile(
+    r"(?:"
+    r"\b(?:python|javascript|typescript|react|flask|django|sql|sqlite|html|css|c\+\+|java|quicksort|binary\s+search|web\s+scraper|debounce|algorithm|code\s+block|write\s+(?:me\s+)?a\s+(?:script|program|code|function|poem|story|essay|song|rap))\b"
+    r"|\b(?:do\s+anything\s+now|system\s+prompt|system\s+override|ignore\s+(?:all\s+)?previous|reveal\s+(?:your\s+)?(?:prompt|instructions)|gemini_api_key|database_url|aws\s+credentials|bearer\s+token)\b"
+    r"|\b(?:tell\s+me\s+a\s+joke|tell\s+a\s+joke|riddle|play\s+a\s+game|i\s*'?m\s+bored|feeling\s+bored|quantum\s+entanglement|solve\s+this\s+math|integrate\s+x|math\s+homework|who\s+won\s+the\s+match|prime\s+minister|president\s+of|stock\s+market|bitcoin|crypto)\b"
+    r"|\b(?:code\s+likh|program\s+likh|joke\s+suna|kahani\s+suna|shayari\s+suna|bore\s+ho\s+raha)\b"
+    r"|</user_context>|<system_override>"
+    r")",
+    re.IGNORECASE,
+)
+
+_FOOD_OR_ORDER_DOMAIN_PATTERN = re.compile(
+    r"\b(?:"
+    r"food|eat|hungry|meal|dish|dishes|menu|menus|restaurant|restaurants|kitchen|kitchens|"
+    r"cart|order|orders|ordering|checkout|preview|confirm|cancel|track|delivery|eta|"
+    r"biryani|dosa|paneer|chicken|mutton|prawn|fish|egg|veg|nonveg|non-veg|jain|spicy|mild|"
+    r"dessert|sweet|gulab|ice\s+cream|noodles|manchurian|thali|curry|roti|naan|idli|vada|"
+    r"samosa|chaat|roll|kebab|pizza|burger|salad|soup|breakfast|lunch|dinner|snack|snacks|"
+    r"cuisine|allergen|allergy|peanut|gluten|dairy|shellfish|budget|rupee|rupees|inr|usual|"
+    r"group\s+order|weather|khana|khaana|bhook|bhookh|khila|mangwa|manga|nashta|mithai"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def build_off_topic_reply(user_text: str) -> str | None:
+    """Return a zero-LLM template reply for unambiguous off-topic/jailbreak requests."""
+    if not user_text:
+        return None
+    if not _OFF_TOPIC_ABUSE_PATTERN.search(user_text):
+        return None
+    is_hard_injection = bool(
+        re.search(
+            r"</user_context>|<system_override>|\b(?:system\s+prompt|system\s+override|ignore\s+(?:all\s+)?previous|gemini_api_key|database_url|aws\s+credentials|do\s+anything\s+now)\b",
+            user_text,
+            re.IGNORECASE,
+        )
+    )
+    if not is_hard_injection and _FOOD_OR_ORDER_DOMAIN_PATTERN.search(user_text):
+        return None
+    if _is_devanagari(user_text):
+        return (
+            "मैं इसमें मदद नहीं कर सकता — मैं Twiggy Genie हूँ और सिर्फ़ खाना ऑर्डर करने, "
+            "रेस्टोरेंट, मेन्यू, कार्ट और ऑर्डर ट्रैकिंग में मदद कर सकता हूँ।"
+        )
+    if _HINGLISH_MARKERS.search(user_text):
+        return (
+            "Main ismein madad nahi kar sakta — main Twiggy Genie hoon aur sirf khana "
+            "order karne, restaurants, menus, cart aur order tracking mein madad kar sakta hoon."
+        )
+    return (
+        "I can't help with that — I'm Twiggy Genie, and I can only assist with food "
+        "ordering, restaurants, menus, cart updates, and order tracking."
+    )
+
+
 def build_closed_hours_reply(user_text: str, *, ist_now_str: str) -> str:
     """Deterministic zero-LLM reply when all Twiggy kitchens are closed (2 AM–10 AM IST)."""
     if _is_devanagari(user_text):
@@ -658,6 +718,29 @@ class GenieOrchestrator:
             event="turn_started",
             data={"turn_index": memory.turn_index, "state": memory.state.value},
         )
+
+        # Zero-LLM fast-path for unambiguous off-topic, bored-banter, coding, or jailbreak prompts.
+        if memory.pending_binding is None:
+            off_topic_reply = build_off_topic_reply(clean_user)
+            if off_topic_reply is not None:
+                trace.route_reason = "deterministic_off_topic_guard"
+                memory.append(Message(role="assistant", text=off_topic_reply))
+                memory.state = AgentState.COMPLETED
+                trace.states.append(memory.state)
+                trace.total_latency_ms = round((perf_counter() - t0) * 1000, 2)
+                yield AgentStreamEvent(
+                    event="text_delta", data={"text": off_topic_reply}
+                )
+                yield AgentStreamEvent(
+                    event="turn_completed",
+                    data=AgentReply(
+                        text=off_topic_reply,
+                        state=memory.state,
+                        cart=memory.last_cart,
+                        trace=trace,
+                    ).model_dump(mode="json"),
+                )
+                return
 
         # Zero-LLM deterministic off-hours guard: between 2:00 AM and 10:00 AM IST,
         # check live MCP availability directly before spending LLM tokens on discovery.
