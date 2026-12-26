@@ -218,6 +218,15 @@ class SessionStore(Protocol):
 
     async def cleanup_expired(self) -> int: ...
 
+    async def check_quota(
+        self,
+        *,
+        scope: str,
+        user_id: str,
+        limit: int,
+        window_seconds: int = 60,
+    ) -> bool: ...
+
 
 class InMemorySessionStore:
     """Explicit development/offline-test session store implementing lease & version fencing.
@@ -229,6 +238,7 @@ class InMemorySessionStore:
 
     def __init__(self) -> None:
         self._rows: dict[str, dict[str, Any]] = {}
+        self._quotas: dict[tuple[str, int], int] = {}
         self._lock = asyncio.Lock()
 
     async def acquire_lease(
@@ -378,6 +388,21 @@ class InMemorySessionStore:
     async def clear_session(self, *, user_id: str) -> None:
         async with self._lock:
             self._rows.pop(user_id, None)
+
+    async def check_quota(
+        self,
+        *,
+        scope: str,
+        user_id: str,
+        limit: int,
+        window_seconds: int = 60,
+    ) -> bool:
+        bucket_id = int(datetime.now(UTC).timestamp()) // max(1, window_seconds)
+        key = f"gq:{scope}:{user_id}"[:64]
+        async with self._lock:
+            count = self._quotas.get((key, bucket_id), 0) + 1
+            self._quotas[(key, bucket_id)] = count
+            return count <= limit
 
 
 class PostgresSessionStore:
@@ -733,3 +758,42 @@ class PostgresSessionStore:
 
     async def clear_session(self, *, user_id: str) -> None:
         await asyncio.to_thread(self._clear_sync, user_id)
+
+    def _check_quota_sync(
+        self, scope: str, user_id: str, limit: int, window_seconds: int
+    ) -> bool:
+        import hashlib
+
+        bucket_id = int(datetime.now(UTC).timestamp()) // max(1, window_seconds)
+        uid_hash = hashlib.sha256(user_id.encode("utf-8")).hexdigest()[:32]
+        key = f"gq:{scope}:{window_seconds}:{uid_hash}"[:64]
+        try:
+            with self._connect() as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO rate_buckets (key, minute, count)
+                    VALUES (%s, %s, 1)
+                    ON CONFLICT (key, minute)
+                    DO UPDATE SET count = rate_buckets.count + 1
+                    RETURNING count
+                    """,
+                    (key, bucket_id),
+                )
+                row = cur.fetchone()
+                conn.commit()
+                return row is not None and int(row[0]) <= limit
+        except Exception:
+            # Fail open on transient quota-table error so legitimate traffic isn't broken.
+            return True
+
+    async def check_quota(
+        self,
+        *,
+        scope: str,
+        user_id: str,
+        limit: int,
+        window_seconds: int = 60,
+    ) -> bool:
+        return await asyncio.to_thread(
+            self._check_quota_sync, scope, user_id, limit, window_seconds
+        )

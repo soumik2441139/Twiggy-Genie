@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     database_pool_size: int = Field(default=5, ge=1, le=20)
     trusted_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
     allowed_origins: list[str] = []
+    public_base_url: str | None = None
+    oauth_signing_secret: SecretStr | None = None
     eval_enabled: bool = False
     eval_per_minute: int = Field(default=30, ge=1, le=1000)
     eval_global_per_minute: int = Field(default=120, ge=1, le=1000)

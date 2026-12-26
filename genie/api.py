@@ -564,6 +564,25 @@ def create_genie_app(
             raise HTTPException(status_code=503, detail=str(exc)) from None
         return {"status": "reset"}
 
+    async def _enforce_genie_quota(
+        user_id: str, *, scope: str, per_min: int, per_hour: int
+    ) -> None:
+        ok_min, ok_hr = await asyncio.gather(
+            runtime.session_store.check_quota(
+                scope=scope, user_id=user_id, limit=per_min, window_seconds=60
+            ),
+            runtime.session_store.check_quota(
+                scope=scope, user_id=user_id, limit=per_hour, window_seconds=3600
+            ),
+        )
+        if not ok_min or not ok_hr:
+            retry_after = "60" if not ok_min else "3600"
+            raise HTTPException(
+                status_code=429,
+                detail="Genie usage rate limit reached. Please wait a moment before trying again.",
+                headers={"Retry-After": retry_after},
+            )
+
     @app.post("/api/genie/chat/stream")
     async def chat_stream(
         body: ChatTurnRequest,
@@ -573,6 +592,7 @@ def create_genie_app(
         profile = await runtime.get_profile(token)
         user_id = str(profile["id"])
         profile_version = int(profile.get("version") or 1)
+        await _enforce_genie_quota(user_id, scope="chat", per_min=20, per_hour=200)
 
         try:
             lease, prefs, weather = await asyncio.gather(
@@ -757,6 +777,7 @@ def create_genie_app(
                 status_code=503,
                 detail="All Twiggy kitchens are closed right now (2:00 AM–10:00 AM IST). Voice ordering resumes at 10:00 AM IST.",
             )
+        await _enforce_genie_quota(user_id, scope="voice_sess", per_min=5, per_hour=30)
         assert runtime.settings.gemini_live_model is not None
         mcp = runtime.make_mcp_client(token)
         cart, recent_msgs, weather = await asyncio.gather(
@@ -814,6 +835,9 @@ def create_genie_app(
         user_id = str(profile["id"])
         profile_version = int(profile.get("version") or 1)
         runtime.verify_voice_session(body.voice_session_id, user_id)
+        await _enforce_genie_quota(
+            user_id, scope="voice_turn", per_min=20, per_hour=200
+        )
 
         try:
             lease, prefs, weather = await asyncio.gather(

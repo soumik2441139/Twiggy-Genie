@@ -241,9 +241,30 @@ class Auth:
             user = self.make_user(session, data, evaluation=True)
             return user.id
 
-    def issue_oauth_tokens(self, user_id: str) -> tuple[str, str | None, int]:
-        """Issue an AuthSession access/refresh pair after PKCE verification."""
+    def issue_oauth_tokens(
+        self, user_id: str, *, code_digest: str | None = None
+    ) -> tuple[str, str | None, int]:
+        """Issue an AuthSession access/refresh pair after PKCE verification.
+
+        When ``code_digest`` is provided, atomically records single-use consumption
+        in the same PostgreSQL transaction so OAuth authorization codes cannot be
+        replayed (RFC 6749 section 4.1.2).
+        """
         with self.db.transaction() as session:
+            if code_digest:
+                sentinel_key = f"oauthc:{code_digest[:56]}"
+                inserted = session.execute(
+                    insert(RateBucket)
+                    .values(key=sentinel_key, minute=0, count=1)
+                    .on_conflict_do_nothing(index_elements=["key", "minute"])
+                    .returning(RateBucket.key)
+                ).scalar_one_or_none()
+                if inserted is None:
+                    raise DomainError(
+                        "INVALID_GRANT",
+                        "Authorization code has already been used.",
+                        400,
+                    )
             user = session.get(User, user_id)
             if user is None:
                 raise unauthorized()

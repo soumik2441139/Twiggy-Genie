@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None, clock: Clock = utcnow) -> FastA
             except DomainError as exc:
                 reject(exc)
                 if exc.status == 401:
-                    origin = request_origin(request)
+                    origin = request_origin(request, settings)
                     resp = JSONResponse(
                         exc.problem.model_dump(mode="json"),
                         status_code=401,

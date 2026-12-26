@@ -41,7 +41,14 @@ def _b64url_decode(data: str) -> bytes:
 
 
 def _signing_key(settings: Settings) -> bytes:
-    seed = f"twiggy-mcp-oauth-v1:{settings.database_url.get_secret_value()}"
+    if (
+        settings.oauth_signing_secret is not None
+        and settings.oauth_signing_secret.get_secret_value().strip()
+    ):
+        secret_material = settings.oauth_signing_secret.get_secret_value().strip()
+    else:
+        secret_material = settings.database_url.get_secret_value()
+    seed = f"twiggy-mcp-oauth-v1:{secret_material}"
     return hashlib.sha256(seed.encode("utf-8")).digest()
 
 
@@ -90,29 +97,31 @@ def _is_allowed_redirect_uri(uri: str) -> bool:
     return False
 
 
-def request_origin(request: Request) -> str:
-    proto = (
-        (request.headers.get("x-forwarded-proto") or request.url.scheme or "https")
-        .split(",")[0]
-        .strip()
-    )
+def request_origin(request: Request, settings: Settings | None = None) -> str:
+    if settings is not None and settings.public_base_url:
+        return settings.public_base_url.strip().rstrip("/")
+    # Use validated Host header (enforced by TrustedHostMiddleware) rather than
+    # spoofable X-Forwarded-Host headers.
+    scheme = (request.url.scheme or "https").strip()
     host = (
-        (
-            request.headers.get("x-forwarded-host")
-            or request.headers.get("host")
-            or request.url.netloc
-        )
-        .split(",")[0]
-        .strip()
+        (request.headers.get("host") or request.url.netloc or "").split(",")[0].strip()
     )
-    return f"{proto}://{host}"
+    return f"{scheme}://{host}"
 
 
 def _client_ip(request: Request) -> str:
+    # Prefer the transport/Lambda source IP (populated from requestContext.http.sourceIp)
+    # rather than the spoofable leftmost X-Forwarded-For entry.
+    if (
+        request.client
+        and request.client.host
+        and request.client.host not in {"", "unknown"}
+    ):
+        return request.client.host
     xff = request.headers.get("x-forwarded-for")
     if xff:
-        return xff.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+        return xff.split(",")[-1].strip() or "unknown"
+    return "unknown"
 
 
 def _append_query(uri: str, params: dict[str, str]) -> str:
@@ -282,7 +291,7 @@ def register_mcp_oauth(
     @router.get("/.well-known/oauth-protected-resource")
     @router.get("/.well-known/oauth-protected-resource/mcp")
     async def protected_resource_metadata(request: Request) -> JSONResponse:
-        origin = request_origin(request)
+        origin = request_origin(request, settings)
         return JSONResponse(
             {
                 "resource": f"{origin}/mcp",
@@ -296,7 +305,7 @@ def register_mcp_oauth(
     @router.get("/.well-known/oauth-authorization-server")
     @router.get("/.well-known/openid-configuration")
     async def authorization_server_metadata(request: Request) -> JSONResponse:
-        origin = request_origin(request)
+        origin = request_origin(request, settings)
         return JSONResponse(
             {
                 "issuer": origin,
@@ -520,12 +529,15 @@ def register_mcp_oauth(
             if not _verify_pkce_s256(code_verifier, str(data.get("cc", ""))):
                 return _oauth_error("invalid_grant", "PKCE verification failed.")
 
+            code_digest = hashlib.sha256(code.encode("utf-8")).hexdigest()
             try:
                 access, refresh, expires_in = await run_in_threadpool(
-                    lambda: auth.issue_oauth_tokens(str(data["uid"]))
+                    lambda: auth.issue_oauth_tokens(
+                        str(data["uid"]), code_digest=code_digest
+                    )
                 )
-            except DomainError:
-                return _oauth_error("invalid_grant", "Unable to issue session tokens.")
+            except DomainError as exc:
+                return _oauth_error("invalid_grant", exc.problem.message)
 
             resp: dict[str, Any] = {
                 "access_token": access,
