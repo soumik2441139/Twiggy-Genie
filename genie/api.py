@@ -29,7 +29,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import Field
 
 from genie.config import GenieSettings
-from genie.context_recs import OpenMeteoWeatherClient, fetch_contextual_options
+from genie.context_recs import (
+    OpenMeteoWeatherClient,
+    WeatherSnapshot,
+    fetch_contextual_options,
+)
 from genie.mcp_client import GenieMCPClient, ToolSchemaCache
 from genie.orchestrator import GenieOrchestrator, SessionMemory
 from genie.providers import ModelAdapter, build_text_adapters
@@ -370,10 +374,18 @@ def _are_kitchens_in_closed_window() -> bool:
     return 2 <= ist_hour < 10
 
 
+def _profile_coords(profile: dict[str, Any]) -> tuple[float, float] | None:
+    if profile.get("latitude") is not None and profile.get("longitude") is not None:
+        return (float(profile["latitude"]), float(profile["longitude"]))
+    return None
+
+
 def _build_user_context(
-    profile: dict[str, Any], prefs: dict[str, Any] | None = None
+    profile: dict[str, Any],
+    prefs: dict[str, Any] | None = None,
+    weather: WeatherSnapshot | None = None,
 ) -> str:
-    """Build grounded per-user identity, delivery location, dietary, and preference context."""
+    """Build grounded per-user identity, delivery location, dietary, weather, and preference context."""
     parts = [
         (
             f"Authenticated user profile: city={profile.get('city')}, "
@@ -383,6 +395,18 @@ def _build_user_context(
             f"default_budget_inr={profile.get('budget')}."
         )
     ]
+    if weather is not None:
+        hum = (
+            f", humidity={weather.humidity_pct}%"
+            if weather.humidity_pct is not None
+            else ""
+        )
+        parts.append(
+            f"Live weather in {profile.get('city')}: "
+            f"{weather.temperature_c:.0f}°C, {weather.condition}, "
+            f"precipitation={weather.precipitation_mm:.1f}mm{hum} "
+            f"(source={weather.source})."
+        )
     if prefs and int(prefs.get("sample_orders") or 0) > 0:
         parts.append(
             f"Past delivered-order preference summary (soft preference only): "
@@ -551,7 +575,7 @@ def create_genie_app(
         profile_version = int(profile.get("version") or 1)
 
         try:
-            lease, prefs = await asyncio.gather(
+            lease, prefs, weather = await asyncio.gather(
                 runtime.session_store.acquire_lease(
                     user_id=user_id,
                     profile_version=profile_version,
@@ -559,6 +583,10 @@ def create_genie_app(
                     retention_seconds=runtime.settings.session_retention_seconds,
                 ),
                 runtime.get_preferences(token),
+                runtime.weather.get_weather(
+                    str(profile.get("city") or "Bengaluru"),
+                    coords=_profile_coords(profile),
+                ),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -573,7 +601,7 @@ def create_genie_app(
             breakers=runtime.breakers,
         )
 
-        extra_parts: list[str] = [_build_user_context(profile, prefs)]
+        extra_parts: list[str] = [_build_user_context(profile, prefs, weather)]
         if lease.recovered_from_interruption:
             extra_parts.append(
                 "Previous turn was interrupted; authoritative cart has been refreshed. "
@@ -731,17 +759,21 @@ def create_genie_app(
             )
         assert runtime.settings.gemini_live_model is not None
         mcp = runtime.make_mcp_client(token)
-        cart, recent_msgs = await asyncio.gather(
+        cart, recent_msgs, weather = await asyncio.gather(
             mcp.read_cart(),
             runtime.session_store.read_messages(
                 user_id=user_id, profile_version=profile_version
+            ),
+            runtime.weather.get_weather(
+                str(profile.get("city") or "Bengaluru"),
+                coords=_profile_coords(profile),
             ),
         )
         ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%I:%M %p IST")
         ctx_parts = [
             "<user_context>",
             f"current_time_ist={ist_now}",
-            _build_user_context(profile, prefs),
+            _build_user_context(profile, prefs, weather),
         ]
         if isinstance(cart, dict) and (cart.get("items") or []):
             items_brief = ", ".join(
@@ -784,7 +816,7 @@ def create_genie_app(
         runtime.verify_voice_session(body.voice_session_id, user_id)
 
         try:
-            lease, prefs = await asyncio.gather(
+            lease, prefs, weather = await asyncio.gather(
                 runtime.session_store.acquire_lease(
                     user_id=user_id,
                     profile_version=profile_version,
@@ -792,6 +824,10 @@ def create_genie_app(
                     retention_seconds=runtime.settings.session_retention_seconds,
                 ),
                 runtime.get_preferences(token),
+                runtime.weather.get_weather(
+                    str(profile.get("city") or "Bengaluru"),
+                    coords=_profile_coords(profile),
+                ),
             )
         except SessionBusyError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
@@ -837,7 +873,7 @@ def create_genie_app(
                 body.utterance,
                 is_background_speech=body.is_background_speech,
                 is_final=body.is_final,
-                extra_context=_build_user_context(profile, prefs),
+                extra_context=_build_user_context(profile, prefs, weather),
             )
             if not reply.ignored:
                 lease.recent_utterance_ids.append(body.utterance_id)
