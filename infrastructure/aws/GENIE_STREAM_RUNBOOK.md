@@ -13,8 +13,8 @@
 | Handler | `run.sh` (executable Uvicorn entrypoint inside ZIP) |
 | Lambda Web Adapter Layer (ARM64, verified) | `arn:aws:lambda:us-east-1:753240598075:layer:LambdaAdapterLayerArm64:30` |
 | Function URL `InvokeMode` | `RESPONSE_STREAM` (`AuthType: NONE`; app enforces per-user Bearer auth) |
-| Memory | `512 MB` |
-| Timeout | `300s` (outer Lambda cap; app turn deadline `25s`, lease TTL `45s`, order stream bounded to `120 × 2s = 240s` so cleanup always completes before timeout) |
+| Memory | `1024 MB` |
+| Timeout | `300s` (outer Lambda cap; app turn deadline `45s`, lease TTL `60s`, order stream bounded to `120 × 2s = 240s` so cleanup always completes before timeout) |
 | Provisioned Concurrency | **None** (zero fixed idle cost) |
 | CloudWatch Log Retention | `14 days` |
 
@@ -31,13 +31,13 @@ PGSSLROOTCERT=/etc/pki/tls/certs/ca-bundle.crt
 COMMERCE_BASE_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws
 MCP_URL=https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/mcp
 BEDROCK_REGION=us-east-1
-GENIE_PRIMARY_PROVIDER=bedrock
-BEDROCK_PRIMARY_MODEL=us.amazon.nova-2-lite-v1:0
-GENIE_SECONDARY_PROVIDER=gemini
+GENIE_PRIMARY_PROVIDER=gemini
 GEMINI_SECONDARY_MODEL=gemini-4-neon
 GEMINI_SECONDARY_THINKING_LEVEL=medium
 GEMINI_SECONDARY_ENABLED=true
-# Optional manual rollback (not used while GENIE_SECONDARY_PROVIDER=gemini):
+GENIE_SECONDARY_PROVIDER=bedrock
+BEDROCK_PRIMARY_MODEL=us.amazon.nova-2-lite-v1:0
+# Optional manual fallback (not used while BEDROCK_PRIMARY_MODEL is Nova 2 Lite):
 BEDROCK_SECONDARY_MODEL=global.anthropic.claude-haiku-4-5-20251001-v1:0
 ALLOWED_ORIGINS=["https://twiggy-genie-4di.pages.dev"]
 VOICE_ENABLED=true
