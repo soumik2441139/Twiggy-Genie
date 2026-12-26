@@ -110,9 +110,13 @@ export async function connectGeminiLivePtt(
 
   let closed = false;
   let pttActive = false;
+  let toolInFlight = false;
   let turnLockTimer: number | null = null;
   const handledCalls = new Set<string>();
   const pendingCalls: Array<{ callId: string; utterance: string }> = [];
+  // Track assistant transcript IDs that started prematurely while the user was still
+  // holding Hold-to-Speak so we suppress their audio and text completely.
+  const suppressedAssistantTranscripts = new Set<string>();
   // Gemini Live sends `source` ("user" | "model") on `output.transcript.start`;
   // subsequent `.delta` and `.stop` events reference it via `transcript_id`.
   const transcriptRoles = new Map<string, "user" | "assistant">();
@@ -145,61 +149,74 @@ export async function connectGeminiLivePtt(
 
   const dispatchToolCall = async (callId: string, utterance: string) => {
     if (closed) return;
+    toolInFlight = true;
     clearTurnLockTimer();
-    if (!utterance) {
-      ensureAudioPlayable();
-      callbacks.onStatus("speaking");
-      scheduleUnlockFallback(8_000);
-      await session.send({
-        event_type: "function_result",
-        call_id: callId,
-        name: "run_genie_turn",
-        is_error: false,
-        result: {
-          spoken_reply: "I didn't catch that. Please hold to speak again.",
-        },
-      });
-      return;
-    }
-
-    callbacks.onError("");
-    callbacks.onStatus("processing");
-    const safeCallSuffix = callId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-40);
-    const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
     try {
-      const spokenReply = await callbacks.onDelegateUtterance(
-        utterance,
-        utteranceId
-      );
-      if (closed) return;
-      ensureAudioPlayable();
-      callbacks.onStatus("speaking");
-      // Keep mic locked until assistant transcript finishes (or 25s failsafe).
-      scheduleUnlockFallback(25_000);
-      await session.send({
-        event_type: "function_result",
-        call_id: callId,
-        name: "run_genie_turn",
-        is_error: false,
-        result: { spoken_reply: spokenReply },
-      });
-    } catch (err) {
-      if (closed) return;
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Genie could not complete that voice request.";
-      callbacks.onError(msg);
-      ensureAudioPlayable();
-      callbacks.onStatus("speaking");
-      scheduleUnlockFallback(12_000);
-      await session.send({
-        event_type: "function_result",
-        call_id: callId,
-        name: "run_genie_turn",
-        is_error: true,
-        result: { spoken_reply: msg },
-      });
+      if (!utterance) {
+        if (!pttActive) {
+          ensureAudioPlayable();
+          callbacks.onStatus("speaking");
+          scheduleUnlockFallback(8_000);
+        }
+        await session.send({
+          event_type: "function_result",
+          call_id: callId,
+          name: "run_genie_turn",
+          is_error: false,
+          result: {
+            spoken_reply: "I didn't catch that. Please hold to speak again.",
+          },
+        });
+        return;
+      }
+
+      callbacks.onError("");
+      if (!pttActive) {
+        callbacks.onStatus("processing");
+      }
+      const safeCallSuffix = callId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-40);
+      const utteranceId = `utt_${safeCallSuffix || Date.now()}`;
+      try {
+        const spokenReply = await callbacks.onDelegateUtterance(
+          utterance,
+          utteranceId
+        );
+        if (closed) return;
+        if (!pttActive) {
+          ensureAudioPlayable();
+          callbacks.onStatus("speaking");
+          // Keep mic locked until assistant finishes (or 25s failsafe).
+          scheduleUnlockFallback(25_000);
+        }
+        await session.send({
+          event_type: "function_result",
+          call_id: callId,
+          name: "run_genie_turn",
+          is_error: false,
+          result: { spoken_reply: spokenReply },
+        });
+      } catch (err) {
+        if (closed) return;
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Genie could not complete that voice request.";
+        callbacks.onError(msg);
+        if (!pttActive) {
+          ensureAudioPlayable();
+          callbacks.onStatus("speaking");
+          scheduleUnlockFallback(12_000);
+        }
+        await session.send({
+          event_type: "function_result",
+          call_id: callId,
+          name: "run_genie_turn",
+          is_error: true,
+          result: { spoken_reply: msg },
+        });
+      }
+    } finally {
+      toolInFlight = false;
     }
   };
 
@@ -209,7 +226,7 @@ export async function connectGeminiLivePtt(
     pttActive = active;
     if (active) {
       clearTurnLockTimer();
-      // Mute agent playback while user is holding the mic; never pause the WebRTC element.
+      // Strictly mute agent playback while user is holding the mic; never pause WebRTC.
       audioElement.muted = true;
     } else {
       ensureAudioPlayable();
@@ -229,14 +246,46 @@ export async function connectGeminiLivePtt(
       scheduleUnlockFallback(6_000);
       if (pendingCalls.length > 0) {
         const batch = pendingCalls.splice(0, pendingCalls.length);
+        // Acknowledge any superseded earlier tool calls from mid-speech pauses so
+        // Gemini Live never stalls waiting for an unanswered call_id.
+        for (let i = 0; i < batch.length - 1; i++) {
+          void session
+            .send({
+              event_type: "function_result",
+              call_id: batch[i].callId,
+              name: "run_genie_turn",
+              is_error: false,
+              result: { spoken_reply: "" },
+            })
+            .catch(() => {});
+        }
         const latest = batch[batch.length - 1];
-        void dispatchToolCall(latest.callId, latest.utterance);
+        // Combine distinct speech fragments captured during the single hold.
+        const combinedUtterance = batch
+          .map((item) => item.utterance.trim())
+          .filter(Boolean)
+          .reduce<string[]>((acc, frag) => {
+            if (acc.length === 0 || !frag.toLowerCase().includes(acc[acc.length - 1].toLowerCase())) {
+              acc.push(frag);
+            } else {
+              acc[acc.length - 1] = frag;
+            }
+            return acc;
+          }, [])
+          .join(" ")
+          .trim();
+        void dispatchToolCall(latest.callId, combinedUtterance || latest.utterance);
       }
     }
   };
 
   const interruptPlayback = () => {
     if (closed) return;
+    if (pttActive) {
+      // User is actively holding the mic — keep muted and stay in "recording".
+      audioElement.muted = true;
+      return;
+    }
     clearTurnLockTimer();
     // Mute rather than audioElement.pause() — pausing a live WebRTC MediaStream
     // silences all subsequent turns permanently.
@@ -296,6 +345,19 @@ export async function connectGeminiLivePtt(
             break;
           }
 
+          if (eventType === "interaction.status_update") {
+            const liveStatus = String(event.status ?? "").toLowerCase();
+            if (
+              liveStatus === "idle" &&
+              !pttActive &&
+              !toolInFlight &&
+              pendingCalls.length === 0
+            ) {
+              scheduleUnlockFallback(450);
+            }
+            continue;
+          }
+
           if (eventType === "output.interrupted") {
             interruptPlayback();
             continue;
@@ -312,7 +374,14 @@ export async function connectGeminiLivePtt(
                 rawSource === "input" ||
                 rawSource === "human" ||
                 rawSource.includes("user");
-              transcriptRoles.set(tid, isUserSpeech ? "user" : "assistant");
+              const startRole = isUserSpeech ? "user" : "assistant";
+              transcriptRoles.set(tid, startRole);
+              if (startRole === "assistant" && pttActive) {
+                // Server VAD fired while user is still holding Hold-to-Speak:
+                // keep audio muted and suppress this premature assistant turn.
+                audioElement.muted = true;
+                suppressedAssistantTranscripts.add(tid);
+              }
             }
             continue;
           }
@@ -339,6 +408,20 @@ export async function connectGeminiLivePtt(
             } else {
               role = pttActive ? "user" : "assistant";
             }
+
+            // HARD GUARD: While the user is holding Hold-to-Speak, NEVER let the
+            // agent interrupt, unmute, or lock the mic button.
+            if (role === "assistant" && (pttActive || (tid && suppressedAssistantTranscripts.has(tid)))) {
+              if (pttActive) {
+                audioElement.muted = true;
+                if (tid) suppressedAssistantTranscripts.add(tid);
+              }
+              if (eventType === "output.transcript.stop" && tid) {
+                suppressedAssistantTranscripts.delete(tid);
+              }
+              continue;
+            }
+
             const rawText =
               typeof event.delta === "string"
                 ? event.delta
@@ -363,7 +446,8 @@ export async function connectGeminiLivePtt(
             if (
               role === "assistant" &&
               eventType === "output.transcript.stop" &&
-              !pttActive
+              !pttActive &&
+              !toolInFlight
             ) {
               // Brief 450ms tail lets the final WebRTC audio frame finish before re-enabling mic.
               scheduleUnlockFallback(450);

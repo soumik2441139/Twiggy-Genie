@@ -30,6 +30,7 @@ export function VoiceDock() {
 
   const clientRef = useRef<ActiveVoiceClient | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pttHeldRef = useRef(false);
   const prewarmedRef = useRef<{
     promise: Promise<LiveInteractionCredentials>;
     createdAt: number;
@@ -199,16 +200,19 @@ export function VoiceDock() {
                 disabled={micLocked}
                 onPointerDown={(e) => {
                   if (micLocked) return;
+                  pttHeldRef.current = true;
                   e.currentTarget.setPointerCapture?.(e.pointerId);
                   clientRef.current?.setPushToTalkActive(true);
                 }}
                 onPointerUp={() => {
-                  if (status === "recording") {
+                  if (pttHeldRef.current || status === "recording") {
+                    pttHeldRef.current = false;
                     clientRef.current?.setPushToTalkActive(false);
                   }
                 }}
                 onPointerCancel={() => {
-                  if (status === "recording") {
+                  if (pttHeldRef.current || status === "recording") {
+                    pttHeldRef.current = false;
                     clientRef.current?.setPushToTalkActive(false);
                   }
                 }}
@@ -216,9 +220,9 @@ export function VoiceDock() {
                   if (micLocked) return;
                   if (e.key === " " || e.key === "Enter") {
                     e.preventDefault();
-                    clientRef.current?.setPushToTalkActive(
-                      status !== "recording"
-                    );
+                    const next = status !== "recording";
+                    pttHeldRef.current = next;
+                    clientRef.current?.setPushToTalkActive(next);
                   }
                 }}
                 aria-pressed={status === "recording"}
