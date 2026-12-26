@@ -124,8 +124,14 @@ class GenieRuntime:
         self.weather = OpenMeteoWeatherClient()
         self.tool_cache = ToolSchemaCache(ttl_seconds=300.0)
         # Shared TCP/TLS connection pool with ZERO headers or credentials.
+        # Short keepalive_expiry avoids reusing half-closed sockets after Lambda freeze/thaw.
         self.transport = httpx.AsyncHTTPTransport(
-            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16)
+            limits=httpx.Limits(
+                max_connections=32,
+                max_keepalive_connections=16,
+                keepalive_expiry=5.0,
+            ),
+            retries=2,
         )
         self._sessions: dict[str, _SessionEntry] = {}
         self._voice_bindings: dict[str, _VoiceSessionBinding] = {}
@@ -312,11 +318,27 @@ class GenieRuntime:
 async def _fetch_authenticated_profile(
     base_url: str, token: str, transport: httpx.AsyncBaseTransport
 ) -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=10.0, transport=transport) as http:
-        resp = await http.get(
-            base_url.rstrip("/") + "/api/profile",
-            headers={"Authorization": f"Bearer {token}"},
-        )
+    url = base_url.rstrip("/") + "/api/profile"
+    headers = {"Authorization": f"Bearer {token}"}
+    resp: httpx.Response | None = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=10.0, transport=transport) as http:
+                resp = await http.get(url, headers=headers)
+            break
+        except (httpx.ReadError, httpx.RemoteProtocolError, httpx.ConnectError):
+            if attempt == 0:
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail="Temporary connection error loading user profile.",
+            ) from None
+        except httpx.HTTPError:
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to reach commerce service for user profile.",
+            ) from None
+    assert resp is not None
     if resp.status_code == 401:
         raise HTTPException(status_code=401, detail="Invalid or expired bearer token.")
     if resp.status_code != 200:
