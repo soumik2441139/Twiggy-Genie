@@ -1365,7 +1365,7 @@ def test_grounded_catalogue_guard_blocks_invented_restaurant_lists() -> None:
         fake_list, has_verified_catalogue_results=False
     )
     assert "Dosa Place" not in blocked
-    assert "10:00 AM IST" in blocked
+    assert "Twiggy's live catalogue" in blocked
 
     # When MCP actually returned restaurants, the formatted list is allowed through untouched.
     assert (

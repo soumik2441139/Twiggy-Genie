@@ -170,12 +170,18 @@ def enforce_grounded_catalogue_reply(
     if _UNGROUNDED_LIST_PATTERN.search(text) and _RESTAURANT_OR_HOURS_PATTERN.search(
         text
     ):
-        ist_now = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%I:%M %p IST")
+        ist_dt = datetime.now(ZoneInfo("Asia/Kolkata"))
+        ist_now = ist_dt.strftime("%I:%M %p IST")
+        if 2 <= ist_dt.hour < 10:
+            return (
+                f"No Twiggy restaurants are currently open (current time: {ist_now}). "
+                "Daytime restaurants on Twiggy open at **10:00 AM IST** (10:00 AM–11:00 PM IST), "
+                "and late-night restaurants run **6:00 PM–2:00 AM IST**. "
+                "I only show verified restaurants from Twiggy's live catalogue, so please check back at 10:00 AM IST!"
+            )
         return (
-            f"No Twiggy restaurants are currently open (current time: {ist_now}). "
-            "Daytime restaurants on Twiggy open at **10:00 AM IST** (10:00 AM–11:00 PM IST), "
-            "and late-night restaurants run **6:00 PM–2:00 AM IST**. "
-            "I only show verified restaurants from Twiggy's live catalogue, so please check back at 10:00 AM IST!"
+            f"I couldn't verify matching open restaurants in Twiggy's live catalogue right now ({ist_now}). "
+            "Please try broadening your cuisine, budget, or spice filters and I'll check live menus for you."
         )
     return text
 
@@ -733,7 +739,20 @@ class GenieOrchestrator:
         ambiguous = False
         unresolved_discovery = False
         mutated_cart = False
-        has_verified_catalogue_results = False
+        # Carry forward grounded catalogue proof from earlier turns in the same open session
+        # so follow-up recommendations ("pick one for this weather") don't falsely trigger
+        # the ungrounded-list blocker when referencing restaurants just fetched via MCP.
+        has_verified_catalogue_results = any(
+            not tr.is_error
+            and tr.name in {"search_restaurants", "get_menu"}
+            and isinstance(tr.payload, dict)
+            and bool(
+                (tr.payload.get("restaurants") or []) or (tr.payload.get("items") or [])
+            )
+            for m in memory.messages[-16:]
+            if m.role == "tool"
+            for tr in m.tool_results
+        )
         placed_order_id: str | None = None
         final_text = ""
 
