@@ -77,7 +77,7 @@ uv run --locked uvicorn app.mcp_app:create_app --factory --reload
 ### 2. Genie Streaming Gateway
 
 ```powershell
-uvicorn genie.api:create_genie_app --factory --port 8001 --reload
+uvicorn genie.api:create_genie_app --factory --port 8010 --reload
 ```
 
 ### 3. Frontend
