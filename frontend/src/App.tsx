@@ -54,6 +54,9 @@ function AuthenticatedWorkspace() {
             role="dialog"
             aria-modal="true"
             aria-label="Your Order"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMobileCartOpen(false);
+            }}
           >
             <div className="flex max-h-[85vh] w-full flex-col rounded-t-[24px] bg-[#FDF9F3] shadow-xl">
               <div className="flex items-center justify-between rounded-t-[24px] border-b border-[#DFC0B7]/75 bg-white px-5 py-3.5">

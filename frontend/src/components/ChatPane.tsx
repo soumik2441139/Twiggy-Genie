@@ -400,8 +400,8 @@ export function ChatPane() {
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={isStreaming}
-            placeholder="Tell Genie what you're craving in English, Hindi, or Hinglish…"
-            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-sm text-[#1C1C18] placeholder:text-[#58423B]/70 focus:outline-none disabled:opacity-60"
+            placeholder="Ask Genie in English, Hindi, or Hinglish…"
+            className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent py-2.5 text-sm leading-5 text-[#1C1C18] placeholder:truncate placeholder:text-[#58423B]/70 focus:outline-none disabled:opacity-60"
           />
           {isStreaming ? (
             <button

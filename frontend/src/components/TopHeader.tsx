@@ -43,14 +43,17 @@ export function TopHeader({
 
   return (
     <header className="sticky top-0 z-20 border-b border-[#DFC0B7]/75 bg-[#FDF9F3]/95 backdrop-blur-xs">
-      <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-2 px-3.5 py-2.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#972B07] text-white">
+      <div className="mx-auto flex max-w-[1360px] items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+          <span
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#972B07] text-white"
+            title="Twiggy Genie"
+          >
             <Utensils className="h-4 w-4" aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-editorial text-base font-semibold tracking-tight text-[#1C1C18]">
+              <span className="font-editorial hidden truncate text-base font-semibold tracking-tight text-[#1C1C18] sm:inline">
                 Twiggy Genie
               </span>
               {profile && (
@@ -94,17 +97,17 @@ export function TopHeader({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             type="button"
             onClick={onOpenMobileCart}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1C18] hover:bg-[#F7F3ED] lg:hidden"
+            className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-[#DFC0B7] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1C18] hover:bg-[#F7F3ED] sm:gap-1.5 sm:px-3 lg:hidden"
             aria-label={`Open cart, ${cartItemCount} items`}
           >
             <ShoppingBag className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
             <span className="font-concierge-mono">{cartItemCount}</span>
             {cart && cart.total_minor > 0 && (
-              <span className="font-concierge-mono text-[11px] text-[#58423B]">
+              <span className="font-concierge-mono hidden text-[11px] text-[#58423B] sm:inline">
                 · {formatInr(cart.total_minor)}
               </span>
             )}
@@ -113,7 +116,8 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenChats}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+            aria-label="Chats"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-2.5 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] sm:px-3"
           >
             <MessageSquare className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
             <span className="hidden sm:inline">Chats</span>
@@ -122,7 +126,8 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenGroup}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+            aria-label="Group orders"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-2.5 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] sm:px-3"
           >
             <Users className="h-3.5 w-3.5 text-[#972B07]" aria-hidden="true" />
             <span className="hidden sm:inline">Group</span>
@@ -131,7 +136,8 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenOrders}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+            aria-label="Orders"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-2.5 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] sm:px-3"
           >
             <ClipboardList className="h-3.5 w-3.5 text-[#58423B]" aria-hidden="true" />
             <span className="hidden sm:inline">Orders</span>
@@ -145,7 +151,8 @@ export function TopHeader({
           <button
             type="button"
             onClick={onOpenProfile}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7]"
+            aria-label="Preferences"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#F7F3ED] px-2.5 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] sm:px-3"
           >
             <SlidersHorizontal
               className="h-3.5 w-3.5 text-[#58423B]"
@@ -157,7 +164,7 @@ export function TopHeader({
           <button
             type="button"
             onClick={() => void logout()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-3 py-1.5 text-xs font-medium text-[#58423B] transition-colors hover:bg-[#F1EDE7] hover:text-[#1C1C18]"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-white px-2.5 py-1.5 text-xs font-medium text-[#58423B] transition-colors hover:bg-[#F1EDE7] hover:text-[#1C1C18] sm:px-3"
             aria-label="Sign out"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
