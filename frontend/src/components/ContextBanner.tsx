@@ -3,8 +3,13 @@ import { useWorkspace } from "../state/workspace";
 import { formatInr } from "../types/contracts";
 
 export function ContextBanner() {
-  const { contextualOptions, preferences, isStreaming, sendMessage } =
-    useWorkspace();
+  const {
+    contextualOptions,
+    preferences,
+    kitchensOpen,
+    isStreaming,
+    sendMessage,
+  } = useWorkspace();
 
   const ctx = contextualOptions?.context;
   const weather = ctx?.weather ?? null;
@@ -75,7 +80,7 @@ export function ContextBanner() {
             </button>
           )}
 
-          {eligible.length > 0 && (
+          {(eligible.length > 0 || (ctx && kitchensOpen)) && (
             <button
               type="button"
               disabled={isStreaming}
