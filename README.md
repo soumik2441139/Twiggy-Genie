@@ -2,7 +2,7 @@
 
 Food delivery backend, remote MCP server, and conversational web app for six Indian cities.
 
-Users can order food from any MCP client (Claude Desktop, Cursor, MCP Inspector) or through the Genie web app in English, Hindi, or Hinglish, with dietary, allergen, budget, and confirmation checks enforced in server code.
+Users can order food from any MCP client (Claude Web/Desktop, ChatGPT, Gemini, MCP Inspector) or through the Genie web app in English, Hindi, or Hinglish, with dietary, allergen, budget, and confirmation checks enforced in server code.
 
 ## Live Links
 
@@ -16,7 +16,7 @@ Health checks: `GET /health/live` and `GET /health/ready` on both services.
 ## Stack
 
 - **Commerce & MCP (`backend/`)**: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, official Python MCP SDK (`mcp==1.30.0`), Neon PostgreSQL 16 (120 restaurants, 3,000 dishes).
-- **Genie Gateway (`genie/`)**: FastAPI with SSE streaming on AWS Lambda (`RESPONSE_STREAM` + Lambda Web Adapter), Amazon Nova 2 Lite (primary via Bedrock), Gemini 4 Neon (secondary via Gemini Developer API), and Gemini Live (`gemini-live-1`, push-to-talk WebRTC voice).
+- **Genie Gateway (`genie/`)**: FastAPI with SSE streaming on AWS Lambda (`RESPONSE_STREAM` + Lambda Web Adapter), Gemini 4 Neon (primary via Gemini Developer API), Amazon Nova 2 Lite (fallback via Bedrock), and Gemini Live (`gemini-live-1`, push-to-talk WebRTC voice).
 - **Frontend (`frontend/`)**: React 19, Vite, TypeScript, Tailwind CSS, hosted on Cloudflare Pages.
 
 ## Getting a Test Token & Connecting via MCP
@@ -30,7 +30,7 @@ $headers = @{ Authorization = "Bearer $($eval.token)" }
 Invoke-RestMethod -Uri https://lkjmi6eeg224jugphxgqzjgeei0etdgf.lambda-url.us-east-1.on.aws/api/profile -Headers $headers
 ```
 
-Pass the same `Authorization: Bearer <token>` header to `/mcp` (Streamable HTTP). Regular users can sign up and log in with `POST /api/auth/signup` and `POST /api/auth/login`. Full schemas are in [contracts/openapi.json](contracts/openapi.json) and [contracts/mcp/tools.json](contracts/mcp/tools.json).
+Pass the same `Authorization: Bearer <token>` header to `/mcp` (Streamable HTTP). Regular users can sign up and log in with `POST /api/auth/signup` and `POST /api/auth/login`. Remote web clients such as Claude Web (`claude.ai`) and ChatGPT Web can also connect directly to `/mcp` using built-in stateless **OAuth 2.1 (PKCE `S256` + Dynamic Client Registration)** via `/.well-known/oauth-protected-resource` and `/.well-known/oauth-authorization-server`. Full schemas are in [contracts/openapi.json](contracts/openapi.json) and [contracts/mcp/tools.json](contracts/mcp/tools.json).
 
 ### MCP Tools
 

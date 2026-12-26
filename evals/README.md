@@ -16,7 +16,7 @@ uv run --locked python ../evals/runner.py --url http://127.0.0.1:8000 --cases "$
 
 ## 2. Natural-Language M6 Evaluation (`evals/genie_eval.py`)
 
-Runs the official private natural-language intent dataset (`data/private/official-v1/intents.json`, 40 intents; M6 requires ≥25) end-to-end through `GenieOrchestrator` $\rightarrow$ `/mcp`, supporting multi-turn confirmation and >₹2,000 second-confirmation flows.
+Runs the 40-intent natural-language evaluation dataset (`data/private/official-v1/intents.json`) end-to-end through `GenieOrchestrator` → `/mcp`, supporting multi-turn confirmation and >₹2,000 second-confirmation flows.
 
 - **Isolated profiles**: Issues a fresh evaluation user per intent via `POST /api/eval/token` (including profiles omitting `budget`), with bounded concurrency and HTTP `429` backoff (preserving the server's `30/min` per-IP and `120/min` global rate limits).
 - **Authoritative grading**: Validates final cart/order outcomes using enriched dish metadata (`diet`, `jain`, `allergens`, `price_minor` from preview/cart or `GET /api/dishes/{dish_id}`), rejecting no-op replies and unverified metadata.

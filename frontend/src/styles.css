@@ -1,10 +1,6 @@
 @import "tailwindcss";
 
-/*
- * Twiggy Genie — Intelligent Food Concierge Design System
- * Primary source: Google Stitch Concept A (projects/1011341770591775653)
- * Enhanced with Concept B MCP observability tokens & Concept C conversational/mobile ergonomics.
- */
+/* Twiggy Genie theme tokens */
 :root {
   --surface: #FDF9F3;
   --surface-lowest: #FFFFFF;

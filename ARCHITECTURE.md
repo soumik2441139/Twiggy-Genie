@@ -4,10 +4,10 @@ Twiggy Genie keeps commerce state and rules in one FastAPI + MCP service (`backe
 
 ```mermaid
 flowchart LR
-    EXT["External MCP Client\n(Claude / Cursor / Inspector)"] -->|Bearer + /mcp| API["Commerce & MCP Lambda\n(twiggy-genie-api, Python 3.12 arm64)"]
+    EXT["External MCP Client\n(Claude / ChatGPT / Gemini / Inspector)"] -->|Bearer or OAuth 2.1 + /mcp| API["Commerce & MCP Lambda\n(twiggy-genie-api, Python 3.12 arm64)"]
     WEB["Web App\n(Cloudflare Pages, React + Vite)"] -->|SSE /api/genie/*| GENIE["Genie Streaming Lambda\n(twiggy-genie-stream, RESPONSE_STREAM)"]
-    GENIE -->|Primary| BEDROCK["Amazon Bedrock\nNova 2 Lite"]
-    GENIE -->|Secondary| GEMINI_TEXT["Gemini Developer API\nGemini 4 Neon"]
+    GENIE -->|Primary| GEMINI_TEXT["Gemini Developer API\nGemini 4 Neon"]
+    GENIE -->|Fallback| BEDROCK["Amazon Bedrock\nNova 2 Lite"]
     GENIE -->|Voice| GEMINI_LIVE["Gemini Live API\ngemini-live-1"]
     GENIE -->|Bearer + /mcp| API
     API --> DB[("Neon PostgreSQL 16")]
@@ -33,7 +33,7 @@ erDiagram
 
 ## Commerce & MCP Service (`backend/app/`)
 
-- **Auth & Isolation (`auth.py`)**: Passwords are hashed with Argon2id; bearer tokens are stored as SHA-256 digests in `auth_sessions`. `POST /api/eval/token` creates an isolated user per request (with optional `budget`). Per-minute rate limits are stored in PostgreSQL (`rate_buckets`) so limits hold across Lambda instances.
+- **Auth & Isolation (`auth.py`, `mcp_oauth.py`)**: Passwords are hashed with Argon2id; bearer tokens are stored as SHA-256 digests in `auth_sessions`. `POST /api/eval/token` creates an isolated user per request (with optional `budget`). Stateless OAuth 2.1 (PKCE `S256` + RFC 7591 Dynamic Client Registration) enables direct sign-in from Claude Web and ChatGPT Web connectors. Per-minute rate limits are stored in PostgreSQL (`rate_buckets`) so limits hold across Lambda instances.
 - **HTTP Limits (`http_boundary.py`)**: Enforces `TrustedHostMiddleware`, a 32 KB body cap, `/mcp` `Origin` checks, `no-store` / `nosniff` headers, and structured JSON logs per request.
 - **Search, Policy & Prompt-Injection Defense (`catalogue.py`, `policy.py`)**: Filters restaurants and dishes by city, opening hours (`Asia/Kolkata`, including overnight hours), diet, Jain rules, allergens, budget, rating, and Haversine + prep-time ETA. Free-form restaurant descriptions are never returned in `search_restaurants` or `get_menu`, so prompt injections in restaurant text never reach the model.
 - **Checkout & High-Value (> ₹2,000) Confirmation (`orders.py`)**:
@@ -46,8 +46,8 @@ erDiagram
 ## Genie Agent & Frontend (`genie/`, `frontend/`)
 
 - **Models (`providers.py`, `router.py`, `resilience.py`)**:
-  - **Primary**: Amazon Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`) via Bedrock `ConverseStream`.
-  - **Secondary**: Gemini 4 Neon (`gemini-4-neon`, thinking level `medium`) via the Gemini Developer API (`google-genai`, automatic function calling disabled, private `part.thought` text hidden, `thought_signature` preserved across turns).
+  - **Primary**: Gemini 4 Neon (`gemini-4-neon`, thinking level `medium`) via the Gemini Developer API (`google-genai`, automatic function calling disabled, private `part.thought` text hidden, `thought_signature` preserved across turns, implicit prefix caching).
+  - **Fallback**: Amazon Nova 2 Lite (`us.amazon.nova-2-lite-v1:0`) via Bedrock `ConverseStream` with explicit system prompt caching (`cachePoint`).
   - Per-model circuit breakers handle fallback only before visible response text has started streaming. English, Hindi, and Hinglish are handled natively by the models with typed MCP tool calls.
 - **Sessions (`session_store.py`)**: Conversation history, active constraints, and pending checkout state persist in `genie_sessions` using short PostgreSQL transactions with a lease (`lease_owner`, `lease_expires_at`) and version check — connections are never held open during model streaming or MCP calls.
 - **Voice (`voice.py`, `frontend/src/components/VoiceDock.tsx`)**: Push-to-talk WebRTC via `@google/genai` (`gemini-live-1`, `v1beta`) with server-minted ephemeral tokens. Spoken requests delegate to the same Genie orchestrator and MCP tools; voice can never place an order without explicit on-screen confirmation.
