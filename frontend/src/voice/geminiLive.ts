@@ -229,6 +229,9 @@ export async function connectGeminiLivePtt(
       // Strictly mute agent playback while user is holding the mic; never pause WebRTC.
       audioElement.muted = true;
     } else {
+      // Once the user releases the button, stop suppressing assistant transcripts so
+      // everything Genie speaks out loud also appears in the chat thread.
+      suppressedAssistantTranscripts.clear();
       ensureAudioPlayable();
     }
     for (const track of mediaStream.getAudioTracks()) {
