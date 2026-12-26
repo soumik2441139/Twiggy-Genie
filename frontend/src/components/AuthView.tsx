@@ -13,6 +13,12 @@ import {
   Utensils,
 } from "lucide-react";
 import { ApiError, COMMERCE_API_URL } from "../api/client";
+import {
+  buildMcpPayload,
+  buildMcpUrl,
+  isHttpsMcpUrl,
+  type McpPayloadKind,
+} from "../utils/mcp";
 import { useAuth } from "../state/auth";
 import {
   CITIES,
@@ -75,67 +81,20 @@ export function AuthView() {
     }
   }
 
-  async function copyVisitorMcp(
-    kind: "url" | "claude" | "chatgpt" | "gemini" | "token"
-  ) {
+  const mcpUrl = buildMcpUrl(COMMERCE_API_URL);
+  const mcpIsHttps = isHttpsMcpUrl(mcpUrl);
+
+  async function copyVisitorMcp(kind: McpPayloadKind) {
     setMcpError(null);
-    const mcpUrl = `${COMMERCE_API_URL}/mcp`;
-    let payload = mcpUrl;
-    if (kind !== "url") {
+    let payload: string;
+    if (kind === "url" || kind === "gemini-web") {
+      payload = buildMcpPayload(kind, mcpUrl);
+    } else {
       if (!mcpToken) {
         setMcpError("Generate an instant test token first.");
         return;
       }
-      if (kind === "token") {
-        payload = mcpToken;
-      } else if (kind === "claude") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                command: "npx",
-                args: [
-                  "-y",
-                  "mcp-remote",
-                  mcpUrl,
-                  "--header",
-                  `Authorization: Bearer ${mcpToken}`,
-                ],
-              },
-            },
-          },
-          null,
-          2
-        );
-      } else if (kind === "gemini") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                httpUrl: mcpUrl,
-                headers: {
-                  Authorization: `Bearer ${mcpToken}`,
-                },
-              },
-            },
-          },
-          null,
-          2
-        );
-      } else if (kind === "chatgpt") {
-        payload = JSON.stringify(
-          {
-            name: "Twiggy Genie",
-            url: mcpUrl,
-            transport: "streamable-http",
-            headers: {
-              Authorization: `Bearer ${mcpToken}`,
-            },
-          },
-          null,
-          2
-        );
-      }
+      payload = buildMcpPayload(kind, mcpUrl, mcpToken);
     }
     try {
       await navigator.clipboard.writeText(payload);
@@ -323,23 +282,43 @@ export function AuthView() {
             </p>
             {showMcpInfo && (
               <div className="mt-3 space-y-3 border-t border-[#DFC0B7]/70 pt-3 text-xs text-[#58423B]">
-                {/* Step 1 · Endpoint URL with one-click copy */}
-                <div className="flex items-center gap-2 rounded-lg border border-[#DFC0B7]/60 bg-white px-3 py-2">
-                  <span className="font-concierge-mono flex-1 break-all text-[11px] text-[#1C1C18]">
-                    {COMMERCE_API_URL}/mcp
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void copyVisitorMcp("url")}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-2.5 py-1 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
-                  >
-                    {mcpCopied === "url" ? (
-                      <Check className="h-3 w-3 text-[#3A684C]" />
-                    ) : (
-                      <Copy className="h-3 w-3 text-[#58423B]" />
-                    )}
-                    {mcpCopied === "url" ? "Copied" : "Copy URL"}
-                  </button>
+                {/* Step 1 · Endpoint URL with one-click copy (OAuth 2.1 for Web clients) */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 rounded-lg border border-[#DFC0B7]/60 bg-white px-3 py-2">
+                    <span className="font-concierge-mono flex-1 break-all text-[11px] text-[#1C1C18]">
+                      {mcpUrl}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void copyVisitorMcp("url")}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-2.5 py-1 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                    >
+                      {mcpCopied === "url" ? (
+                        <Check className="h-3 w-3 text-[#3A684C]" />
+                      ) : (
+                        <Copy className="h-3 w-3 text-[#58423B]" />
+                      )}
+                      {mcpCopied === "url" ? "Copied" : "Copy HTTPS URL"}
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-[#58423B]">
+                    <strong className="font-medium text-[#1C1C18]">
+                      Gemini Web (DevMode), Claude Web &amp; ChatGPT Web:
+                    </strong>{" "}
+                    paste the URL above and leave{" "}
+                    <strong className="font-medium text-[#1C1C18]">
+                      Client ID &amp; Client secret blank
+                    </strong>{" "}
+                    — OAuth 2.1 handles sign-in or Demo Guest automatically.
+                  </p>
+                  {!mcpIsHttps && (
+                    <p className="text-[11px] text-[#972B07]">
+                      Local HTTP endpoint detected — Gemini Web and other cloud
+                      clients require an{" "}
+                      <span className="font-concierge-mono">https://</span>{" "}
+                      deployment URL.
+                    </p>
+                  )}
                 </div>
 
                 {/* Step 2 · Instant visitor/judge test token generator */}
@@ -433,17 +412,31 @@ export function AuthView() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => void copyVisitorMcp("gemini")}
+                          onClick={() => void copyVisitorMcp("gemini-web")}
                           className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
                         >
-                          {mcpCopied === "gemini" ? (
+                          {mcpCopied === "gemini-web" ? (
                             <Check className="h-3 w-3 text-[#3A684C]" />
                           ) : (
                             <Copy className="h-3 w-3 text-[#58423B]" />
                           )}
-                          {mcpCopied === "gemini"
-                            ? "Copied Gemini JSON"
-                            : "Copy Gemini JSON"}
+                          {mcpCopied === "gemini-web"
+                            ? "Copied Gemini Web URL"
+                            : "Copy Gemini Web URL"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void copyVisitorMcp("gemini-cli")}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-[11px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7]"
+                        >
+                          {mcpCopied === "gemini-cli" ? (
+                            <Check className="h-3 w-3 text-[#3A684C]" />
+                          ) : (
+                            <Copy className="h-3 w-3 text-[#58423B]" />
+                          )}
+                          {mcpCopied === "gemini-cli"
+                            ? "Copied Gemini CLI JSON"
+                            : "Copy Gemini CLI JSON"}
                         </button>
                         <button
                           type="button"

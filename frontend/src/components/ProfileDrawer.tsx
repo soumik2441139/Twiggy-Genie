@@ -8,6 +8,12 @@ import {
   X,
 } from "lucide-react";
 import { ApiError, COMMERCE_API_URL } from "../api/client";
+import {
+  buildMcpPayload,
+  buildMcpUrl,
+  isHttpsMcpUrl,
+  type McpPayloadKind,
+} from "../utils/mcp";
 import { useAuth } from "../state/auth";
 import { useWorkspace } from "../state/workspace";
 import { CITIES, RECOGNIZED_ALLERGENS, type Diet } from "../types/contracts";
@@ -96,67 +102,24 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
     }
   }
 
-  async function copyMcpPayload(
-    kind: "claude" | "chatgpt" | "gemini" | "token"
-  ) {
+  const mcpUrl = buildMcpUrl(COMMERCE_API_URL);
+  const mcpIsHttps = isHttpsMcpUrl(mcpUrl);
+
+  async function copyMcpPayload(kind: McpPayloadKind) {
     setMcpCopyError(null);
     setMcpCopying(kind);
     try {
-      // Refresh first so the copied JWT has a full ~15-minute validity window.
-      const token = (await refreshSession()) ?? getAccessToken();
-      if (!token) {
-        setMcpCopyError("Session expired — please sign in again.");
-        return;
-      }
-      const mcpUrl = `${COMMERCE_API_URL}/mcp`;
-      let payload = token;
-      if (kind === "claude") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                command: "npx",
-                args: [
-                  "-y",
-                  "mcp-remote",
-                  mcpUrl,
-                  "--header",
-                  `Authorization: Bearer ${token}`,
-                ],
-              },
-            },
-          },
-          null,
-          2
-        );
-      } else if (kind === "gemini") {
-        payload = JSON.stringify(
-          {
-            mcpServers: {
-              "twiggy-genie": {
-                httpUrl: mcpUrl,
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                },
-              },
-            },
-          },
-          null,
-          2
-        );
-      } else if (kind === "chatgpt") {
-        payload = JSON.stringify(
-          {
-            name: "Twiggy Genie",
-            url: mcpUrl,
-            transport: "streamable-http",
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-          null,
-          2
-        );
+      let payload: string;
+      if (kind === "url" || kind === "gemini-web") {
+        payload = buildMcpPayload(kind, mcpUrl);
+      } else {
+        // Refresh first so the copied JWT has a full ~15-minute validity window.
+        const token = (await refreshSession()) ?? getAccessToken();
+        if (!token) {
+          setMcpCopyError("Session expired — please sign in again.");
+          return;
+        }
+        payload = buildMcpPayload(kind, mcpUrl, token);
       }
       await navigator.clipboard.writeText(payload);
       setMcpCopied(kind);
@@ -349,19 +312,74 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
             </div>
 
             <p className="text-[11px] leading-relaxed text-[#58423B]">
-              Copy a ready-to-paste config for Claude, ChatGPT, Gemini, or MCP
-              Inspector to order from your synced account.
+              For{" "}
+              <strong className="font-medium text-[#1C1C18]">
+                Gemini Web (DevMode), Claude Web &amp; ChatGPT Web
+              </strong>
+              , paste the URL below and leave Client ID &amp; Client secret
+              blank (OAuth 2.1). For CLI/Desktop clients, copy a JSON config.
             </p>
 
-            <p className="font-concierge-mono break-all rounded-[10px] border border-[#DFC0B7]/60 bg-[#F7F3ED] px-2.5 py-1.5 text-[10px] text-[#1C1C18]">
-              {COMMERCE_API_URL}/mcp
-            </p>
+            <div className="flex items-center gap-2 rounded-[10px] border border-[#DFC0B7]/60 bg-[#F7F3ED] px-2.5 py-1.5">
+              <span className="font-concierge-mono flex-1 break-all text-[10px] text-[#1C1C18]">
+                {mcpUrl}
+              </span>
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("url")}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#DFC0B7] bg-white px-2.5 py-1 text-[10px] font-medium text-[#1C1C18] hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "url" ? (
+                  <Check className="h-3 w-3 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3 w-3 text-[#58423B]" />
+                )}
+                {mcpCopied === "url" ? "Copied" : "Copy URL"}
+              </button>
+            </div>
+
+            {!mcpIsHttps && (
+              <p className="text-[10px] text-[#972B07]">
+                Local HTTP endpoint detected — Gemini Web and cloud clients
+                require an{" "}
+                <span className="font-concierge-mono">https://</span> URL.
+              </p>
+            )}
 
             {mcpCopyError && (
               <p className="text-[11px] text-[#93000A]">{mcpCopyError}</p>
             )}
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("gemini-web")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "gemini-web" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "gemini-web" ? "Copied URL" : "Gemini Web"}
+              </button>
+
+              <button
+                type="button"
+                disabled={mcpCopying !== null}
+                onClick={() => void copyMcpPayload("gemini-cli")}
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
+              >
+                {mcpCopied === "gemini-cli" ? (
+                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
+                )}
+                {mcpCopied === "gemini-cli" ? "Copied JSON" : "Gemini CLI"}
+              </button>
+
               <button
                 type="button"
                 disabled={mcpCopying !== null}
@@ -373,7 +391,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                 ) : (
                   <Copy className="h-3.5 w-3.5 text-[#58423B]" />
                 )}
-                {mcpCopied === "claude" ? "Copied" : "Claude"}
+                {mcpCopied === "claude" ? "Copied" : "Claude Desktop"}
               </button>
 
               <button
@@ -387,21 +405,7 @@ export function ProfileDrawer({ open, onClose }: ProfileDrawerProps) {
                 ) : (
                   <Copy className="h-3.5 w-3.5 text-[#58423B]" />
                 )}
-                {mcpCopied === "chatgpt" ? "Copied" : "ChatGPT"}
-              </button>
-
-              <button
-                type="button"
-                disabled={mcpCopying !== null}
-                onClick={() => void copyMcpPayload("gemini")}
-                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-full border border-[#DFC0B7] bg-[#FDF9F3] px-3 py-1.5 text-xs font-medium text-[#1C1C18] transition-colors hover:bg-[#F1EDE7] disabled:opacity-60"
-              >
-                {mcpCopied === "gemini" ? (
-                  <Check className="h-3.5 w-3.5 text-[#3A684C]" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5 text-[#58423B]" />
-                )}
-                {mcpCopied === "gemini" ? "Copied" : "Gemini"}
+                {mcpCopied === "chatgpt" ? "Copied" : "ChatGPT Config"}
               </button>
             </div>
 
