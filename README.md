@@ -45,6 +45,19 @@ Pass the same `Authorization: Bearer <token>` header to `/mcp` (Streamable HTTP)
 | `track_order` | Advance due order-status steps and return current status and history |
 | `cancel_order` | Cancel an owned `PLACED` or `ACCEPTED` order |
 
+## Feature Status
+
+| Area | Status | Details |
+| --- | --- | --- |
+| **M1 Auth & Profile** | Live | Email/password signup & login, Argon2id hashing, JWT + refresh tokens, per-user isolation, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergens, city, default budget |
+| **M2 Commerce API** | Live | 120 restaurants, 3,000 dishes, filters + distance-based ETA, closed-restaurant blocking, simulated order lifecycle (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) |
+| **M3 Remote MCP Server** | Live | Streamable HTTP at `/mcp`, all 8 typed tools, Bearer auth + OAuth 2.1 (PKCE `S256` + DCR), verified in Claude Web; `place_order` requires unexpired server-issued `confirmation_id` |
+| **M4 Genie Agent** | Live | Multi-turn edits, clarifying questions on ambiguous requests, mandatory preview + explicit confirmation before ordering |
+| **M5 Deterministic Guardrails** | Live | Server-side allergen/diet/budget/closed-kitchen enforcement, high-value (> ₹2,000) re-confirmation, prompt-injection stripping on restaurant descriptions |
+| **M6 Evaluation Suite** | Live | Reproducible 40-intent end-to-end runner (`evals/genie_eval.py`) reporting task success, constraint violations, tool calls, latency, and cost |
+| **G1–G3 Streaming, Memory & Tracking** | Live | SSE token streaming + visible tool-call trace, persistent preference memory from delivered orders, live SSE order-status updates in chat |
+| **Bonus: Voice, Hinglish, Group Orders, Context** | Live | Push-to-talk WebRTC voice (`gemini-live-1`), English/Hindi/Hinglish matching, shareable group order links, time-of-day + live weather suggestions |
+
 ## Local Development
 
 ### 1. Commerce & MCP Backend
@@ -100,3 +113,18 @@ npm run build
 Evaluation runners (see [evals/README.md](evals/README.md)):
 - `evals/runner.py`: Direct MCP flow and latency checks (no LLM calls).
 - `evals/genie_eval.py`: End-to-end natural-language evaluation across the 40 sample intents (`--dry-run` validates inputs; `--execute-live` runs the live suite).
+
+### Evaluation Results (40-Intent Live Suite)
+
+Executed end-to-end against the deployed production `/api/eval/token` and `/mcp` endpoints on December 26, 2026 (`concurrency=2`):
+
+| Model Configuration | Task Success | Fulfillable Success | Constraint Violations | Mean Tool Calls | Mean Latency (p50 / p95) | Fallbacks | Est. Total Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Gemini 4 Neon** (Primary) | **36 / 40 (90.0%)** | **36 / 36 (100.0%)** | **0** | 2.73 | 36.86s (35.32s / 59.38s) | 0 | $2.95 |
+| **Amazon Nova 2 Lite** (Fallback) | **32 / 40 (80.0%)** | **32 / 36 (88.9%)** | **0** | 2.98 | 11.17s (9.81s / 25.00s) | 0 | $0.22 |
+
+**Notes on the 4 non-passing intents (`#15`, `#20`, `#29`, `#34`):**
+- All 4 request items that have **0 matching dishes in the official 120-restaurant / 3,000-dish dataset**: `#15` (biryani in Delhi), `#29` (biryani in Pune), `#20` (dessert ≤ ₹150 in Mumbai), and `#34` (dessert ≤ ₹150 in Hyderabad). Genie correctly inspects the catalogue via MCP and declines without hallucinating dishes or breaking constraints.
+
+**Key eval-driven fix (`30/40` → `36/40`):**
+- On the first live Gemini 4 Neon run (`30/40`), 6 intents (`#2`, `#3`, `#5`, `#7`, `#14`, `#19`) failed with empty responses because Gemini thinking tokens counted against `max_output_tokens=512`, exhausting the budget before emitting text or tool calls. Raising the Gemini output-token floor to `2048` and adding empty-response fallback handling in `genie/providers.py` resolved all 6 failures on the next run (`36/40`, `100%` of fulfillable intents, `0` constraint violations).
