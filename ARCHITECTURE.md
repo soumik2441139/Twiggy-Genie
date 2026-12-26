@@ -51,7 +51,7 @@ erDiagram
   - Per-model circuit breakers handle fallback only before visible response text has started streaming. English, Hindi, and Hinglish are handled natively by the models with typed MCP tool calls.
 - **Sessions (`session_store.py`)**: Conversation history, active constraints, and pending checkout state persist in `genie_sessions` using short PostgreSQL transactions with a lease (`lease_owner`, `lease_expires_at`) and version check — connections are never held open during model streaming or MCP calls.
 - **Voice (`voice.py`, `frontend/src/components/VoiceDock.tsx`)**: Push-to-talk WebRTC via `@google/genai` (`gemini-live-1`, `v1beta`) with server-minted ephemeral tokens. Spoken requests delegate to the same Genie orchestrator and MCP tools; voice can never place an order without explicit on-screen confirmation.
-- **Frontend (`frontend/`)**: React 19 + Vite + TypeScript + Tailwind CSS using native `fetch`, `ReadableStream` (for SSE chat and live order tracking), and `AbortController`. Access tokens stay in memory; refresh tokens use `sessionStorage`. Static headers pin CSP `connect-src` to the two Lambda URLs and `generativelanguage.googleapis.com` and set `Permissions-Policy: microphone=(self)`.
+- **Frontend (`frontend/`)**: React 19 + Vite + TypeScript + Tailwind CSS using native `fetch`, `ReadableStream` (for SSE chat and live order tracking), and `AbortController`. Access tokens stay in memory; refresh tokens use `localStorage` for multi-tab continuity with cross-tab logout sync. Static headers pin CSP `connect-src` to the two Lambda URLs and `generativelanguage.googleapis.com` and set `Permissions-Policy: microphone=(self)`.
 
 ## Trade-Offs
 

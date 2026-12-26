@@ -19,10 +19,9 @@ import type {
 } from "../types/contracts";
 
 /**
- * Refresh token is kept in sessionStorage for same-tab reload continuity.
- * Security note: sessionStorage remains accessible to any injected JavaScript
- * (it is NOT immune to XSS). Access tokens stay strictly in memory, and all
- * credentials are cleared on logout or unrecoverable auth failure.
+ * Refresh token is kept in localStorage so opening a new tab (or a group invite
+ * link) stays signed in on the same origin. Access tokens stay strictly in memory,
+ * and a storage listener syncs sign-out across open tabs.
  */
 const REFRESH_STORAGE_KEY = "twiggy_genie_refresh_token";
 
@@ -44,7 +43,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 function readStoredRefreshToken(): string | null {
   try {
-    return window.sessionStorage.getItem(REFRESH_STORAGE_KEY);
+    return (
+      window.localStorage.getItem(REFRESH_STORAGE_KEY) ??
+      window.sessionStorage.getItem(REFRESH_STORAGE_KEY)
+    );
   } catch {
     return null;
   }
@@ -53,8 +55,10 @@ function readStoredRefreshToken(): string | null {
 function writeStoredRefreshToken(token: string | null): void {
   try {
     if (token) {
-      window.sessionStorage.setItem(REFRESH_STORAGE_KEY, token);
+      window.localStorage.setItem(REFRESH_STORAGE_KEY, token);
+      window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
     } else {
+      window.localStorage.removeItem(REFRESH_STORAGE_KEY);
       window.sessionStorage.removeItem(REFRESH_STORAGE_KEY);
     }
   } catch {
@@ -162,6 +166,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [status, refreshSession]);
+
+  // Sync sign-out across open browser tabs immediately.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === REFRESH_STORAGE_KEY && !e.newValue) {
+        clearCredentials(null);
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [clearCredentials]);
 
   const getAccessToken = useCallback(() => {
     if (!accessTokenRef.current) return null;
